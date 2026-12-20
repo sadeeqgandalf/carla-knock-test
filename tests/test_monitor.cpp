@@ -1,0 +1,214 @@
+#include <gtest/gtest.h>
+
+#include <optional>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include "cdm/experiments.hpp"
+#include "cdm/monitor.hpp"
+#include "support.hpp"
+
+using namespace cdm;
+using cdm::testing::synthetic_frames;
+
+namespace {
+
+/// A monitor small enough for the ray-traced scene: every frame, eight per window.
+MonitorOptions small_options() {
+  MonitorOptions options;
+  options.frame_stride = 1;
+  options.window = 8;
+  options.hop = 2;
+  options.alarm_deg = 0.4;
+  return options;
+}
+
+class MonitorTest : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() {
+    rig_ = new SyntheticRig(synthetic_rig());
+    frames_ = new std::vector<Frame>(synthetic_frames(*rig_, 12));
+  }
+  static void TearDownTestSuite() {
+    delete frames_;
+    delete rig_;
+    frames_ = nullptr;
+    rig_ = nullptr;
+  }
+  static const SyntheticRig& rig() { return *rig_; }
+
+  /// Frame i of an endless drive, with the camera knocked from `knock_at` onward.
+  static Frame frame(std::size_t i, std::size_t knock_at, const Vec6& motion) {
+    Frame f = (*frames_)[i % frames_->size()];
+    if (i >= knock_at) f = with_sensor_knock(std::move(f), rig_->T_cam_lidar, motion);
+    return f;
+  }
+
+  static constexpr std::size_t kNever = static_cast<std::size_t>(-1);
+
+ private:
+  static SyntheticRig* rig_;
+  static std::vector<Frame>* frames_;
+};
+
+SyntheticRig* MonitorTest::rig_ = nullptr;
+std::vector<Frame>* MonitorTest::frames_ = nullptr;
+
+}  // namespace
+
+TEST_F(MonitorTest, StaysOkOnAGoodCalibration) {
+  DriftMonitor monitor(rig().camera, rig().T_cam_lidar, small_options());
+  int checks = 0;
+  for (std::size_t i = 0; i < 30; ++i) {
+    const std::optional<Check> check = monitor.push(frame(i, kNever, Vec6::Zero()));
+    if (!check) continue;
+    ++checks;
+    EXPECT_LT(check->error_deg, 0.4) << "check " << check->index;
+    EXPECT_FALSE(check->exceeds);
+    EXPECT_EQ(check->health, Health::kOk);
+  }
+  EXPECT_EQ(checks, 12);   // first at frame 7, then every second frame up to 29
+  EXPECT_EQ(monitor.health(), Health::kOk);
+}
+
+TEST_F(MonitorTest, FirstCheckWaitsForAFullWindow) {
+  DriftMonitor monitor(rig().camera, rig().T_cam_lidar, small_options());
+  for (std::size_t i = 0; i < 7; ++i) EXPECT_FALSE(monitor.push(frame(i, kNever, Vec6::Zero())).has_value());
+  const std::optional<Check> first = monitor.push(frame(7, kNever, Vec6::Zero()));
+  ASSERT_TRUE(first.has_value());
+  EXPECT_EQ(first->index, 0u);
+  EXPECT_EQ(first->first_frame, 0u);
+  EXPECT_EQ(first->last_frame, 7u);
+}
+
+TEST_F(MonitorTest, RaisesTheAlarmAfterAKnockAndNotBefore) {
+  const Vec6 motion = make_offset(0.3, 0.7, -0.25);
+  const std::size_t knock_at = 20;
+  DriftMonitor monitor(rig().camera, rig().T_cam_lidar, small_options());
+  long alarm_frame = -1;
+  double last_error = 0.0;
+  for (std::size_t i = 0; i < 44; ++i) {
+    const std::optional<Check> check = monitor.push(frame(i, knock_at, motion));
+    if (!check) continue;
+    if (i < knock_at) {
+      EXPECT_EQ(check->health, Health::kOk) << "false alarm at frame " << i;
+    }
+    if (check->health == Health::kDrifted && alarm_frame < 0) alarm_frame = static_cast<long>(i);
+    last_error = check->error_deg;
+  }
+  ASSERT_GE(alarm_frame, static_cast<long>(knock_at));
+  // The window has to fill with knocked frames first, so allow about one and a half windows.
+  EXPECT_LE(alarm_frame, static_cast<long>(knock_at + 12));
+  EXPECT_NEAR(last_error, rotation_deg(motion), 0.3) << "once the window is all knocked frames, the size is right";
+}
+
+TEST_F(MonitorTest, AlarmNeedsTheConfiguredNumberOfBadChecksInARow) {
+  MonitorOptions options = small_options();
+  options.checks_to_alarm = 3;
+  DriftMonitor monitor(rig().camera, rig().T_cam_lidar, options);
+  int streak = 0;
+  bool alarmed = false;
+  for (std::size_t i = 0; i < 44 && !alarmed; ++i) {
+    const std::optional<Check> check = monitor.push(frame(i, 10, make_offset(0.0, 1.0, 0.0)));
+    if (!check) continue;
+    streak = check->exceeds ? streak + 1 : 0;
+    if (streak < 3) {
+      EXPECT_EQ(check->health, Health::kOk) << "alarm after only " << streak << " bad checks";
+    }
+    if (check->health == Health::kDrifted) {
+      EXPECT_EQ(streak, 3);
+      alarmed = true;
+    }
+  }
+  EXPECT_TRUE(alarmed);
+}
+
+TEST_F(MonitorTest, ClearsAfterLoadingTheSuggestedCalibration) {
+  const Vec6 motion = make_offset(0.0, 0.9, 0.0);
+  DriftMonitor monitor(rig().camera, rig().T_cam_lidar, small_options());
+  std::optional<Check> last;
+  std::size_t i = 0;
+  for (; i < 40 && monitor.health() == Health::kOk; ++i) {
+    if (auto check = monitor.push(frame(i, 0, motion))) last = check;
+  }
+  ASSERT_EQ(monitor.health(), Health::kDrifted);
+  ASSERT_TRUE(last.has_value());
+
+  monitor.set_calibration(last->suggested);
+  EXPECT_EQ(monitor.health(), Health::kOk);
+  for (std::size_t end = i + 20; i < end; ++i) {
+    const std::optional<Check> check = monitor.push(frame(i, 0, motion));
+    if (!check) continue;
+    EXPECT_LT(check->error_deg, 0.4);
+    EXPECT_EQ(check->health, Health::kOk);
+  }
+  // The calibration now in use matches the knocked rig.
+  const Pose knocked_truth = apply_offset(rig().T_cam_lidar, motion);
+  EXPECT_LT(rotation_deg(offset_between(knocked_truth, monitor.calibration())), 0.35);
+}
+
+TEST_F(MonitorTest, BaselineIsSubtractedFromTheEstimate) {
+  std::vector<Frame> window;
+  for (std::size_t i = 0; i < 8; ++i) window.push_back(frame(i, kNever, Vec6::Zero()));
+  MonitorOptions options = small_options();
+  const Check raw = check_calibration(window, rig().camera, rig().T_cam_lidar, options);
+  ASSERT_GT(raw.error_deg, 0.0) << "the ray-traced scene has a small known bias";
+
+  options.baseline = raw.error;
+  const Check corrected = check_calibration(window, rig().camera, rig().T_cam_lidar, options);
+  EXPECT_NEAR(corrected.error_deg, 0.0, 1e-9);
+  EXPECT_FALSE(corrected.exceeds);
+}
+
+TEST_F(MonitorTest, StrideDropsFramesAndReportsOriginalFrameNumbers) {
+  MonitorOptions options = small_options();
+  options.frame_stride = 3;
+  options.window = 4;
+  options.hop = 1;
+  DriftMonitor monitor(rig().camera, rig().T_cam_lidar, options);
+  std::optional<Check> first;
+  std::size_t built = 0;
+  for (std::size_t i = 0; i < 10 && !first; ++i) {
+    if (!monitor.wants_next()) {
+      monitor.skip();
+      continue;
+    }
+    ++built;
+    first = monitor.push(frame(i, kNever, Vec6::Zero()));
+  }
+  ASSERT_TRUE(first.has_value());
+  EXPECT_EQ(built, 4u) << "frames 0, 3, 6 and 9";
+  EXPECT_EQ(first->first_frame, 0u);
+  EXPECT_EQ(first->last_frame, 9u);
+}
+
+TEST_F(MonitorTest, SkipIsRefusedForAFrameTheMonitorNeeds) {
+  DriftMonitor monitor(rig().camera, rig().T_cam_lidar, small_options());
+  EXPECT_TRUE(monitor.wants_next());
+  EXPECT_THROW(monitor.skip(), std::logic_error);
+}
+
+TEST_F(MonitorTest, PushedFramesAreDroppedByTheStrideToo) {
+  MonitorOptions options = small_options();
+  options.frame_stride = 2;
+  options.window = 2;
+  options.hop = 1;
+  DriftMonitor monitor(rig().camera, rig().T_cam_lidar, options);
+  EXPECT_FALSE(monitor.push(frame(0, kNever, Vec6::Zero())).has_value());   // kept, window not full
+  EXPECT_FALSE(monitor.push(frame(1, kNever, Vec6::Zero())).has_value());   // dropped by the stride
+  EXPECT_TRUE(monitor.push(frame(2, kNever, Vec6::Zero())).has_value());    // kept, window full
+}
+
+TEST(MonitorOptionsCheck, RejectsSettingsThatCanNeverProduceACheck) {
+  const SyntheticRig rig = synthetic_rig();
+  for (const int which : {0, 1, 2, 3, 4}) {
+    MonitorOptions options;
+    if (which == 0) options.window = 0;
+    if (which == 1) options.hop = 0;
+    if (which == 2) options.frame_stride = 0;
+    if (which == 3) options.checks_to_alarm = 0;
+    if (which == 4) options.checks_to_clear = 0;
+    EXPECT_THROW(DriftMonitor(rig.camera, rig.T_cam_lidar, options), std::invalid_argument) << "case " << which;
+  }
+}

@@ -1,0 +1,78 @@
+#include "cdm/monitor.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+#include <utility>
+
+namespace cdm {
+
+Check check_calibration(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar,
+                        const MonitorOptions& options) {
+  const Estimate refined = estimate_offset(frames, camera, T_cam_lidar, options.search);
+  Check check;
+  check.suggested = apply_offset(T_cam_lidar, refined.offset);
+  check.error = offset_between(check.suggested, T_cam_lidar) - options.baseline;
+  check.error_deg = rotation_deg(check.error);
+  check.score_gain = refined.start_score > 0.0 ? refined.end_score / refined.start_score - 1.0 : 0.0;
+  check.exceeds = check.error_deg >= options.alarm_deg;
+  return check;
+}
+
+DriftMonitor::DriftMonitor(const Camera& camera, const Pose& T_cam_lidar, const MonitorOptions& options)
+    : camera_(camera), T_cam_lidar_(T_cam_lidar), options_(options) {
+  if (options_.window == 0 || options_.hop == 0 || options_.frame_stride == 0) {
+    throw std::invalid_argument("DriftMonitor: window, hop and frame_stride must be positive");
+  }
+  if (options_.checks_to_alarm < 1 || options_.checks_to_clear < 1) {
+    throw std::invalid_argument("DriftMonitor: checks_to_alarm and checks_to_clear must be at least 1");
+  }
+}
+
+void DriftMonitor::set_calibration(const Pose& T_cam_lidar) {
+  T_cam_lidar_ = T_cam_lidar;
+  bad_streak_ = 0;
+  good_streak_ = 0;
+  health_ = Health::kOk;
+}
+
+void DriftMonitor::skip() {
+  if (wants_next()) throw std::logic_error("DriftMonitor::skip called on a frame the monitor needs");
+  ++pushed_;
+}
+
+std::optional<Check> DriftMonitor::push(Frame frame) {
+  const std::size_t frame_number = pushed_++;
+  if (frame_number % options_.frame_stride != 0) return std::nullopt;
+
+  buffer_.push_back({frame_number, std::move(frame)});
+  if (buffer_.size() > options_.window) buffer_.pop_front();
+  ++sampled_since_check_;
+  if (buffer_.size() < options_.window || sampled_since_check_ < options_.hop) return std::nullopt;
+  sampled_since_check_ = 0;
+
+  // The scorer wants contiguous frames; a deque is not. Moving the frames out
+  // and back avoids copying the edge maps.
+  scratch_.clear();
+  scratch_.reserve(buffer_.size());
+  for (Buffered& b : buffer_) scratch_.push_back(std::move(b.frame));
+  Check check = check_calibration(scratch_, camera_, T_cam_lidar_, options_);
+  for (std::size_t i = 0; i < buffer_.size(); ++i) buffer_[i].frame = std::move(scratch_[i]);
+
+  check.index = checks_++;
+  check.first_frame = buffer_.front().frame_number;
+  check.last_frame = buffer_.back().frame_number;
+
+  if (check.exceeds) {
+    ++bad_streak_;
+    good_streak_ = 0;
+    if (bad_streak_ >= options_.checks_to_alarm) health_ = Health::kDrifted;
+  } else {
+    ++good_streak_;
+    bad_streak_ = 0;
+    if (good_streak_ >= options_.checks_to_clear) health_ = Health::kOk;
+  }
+  check.health = health_;
+  return check;
+}
+
+}  // namespace cdm

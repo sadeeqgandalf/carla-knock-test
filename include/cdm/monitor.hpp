@@ -1,0 +1,97 @@
+#pragma once
+// The drift monitor: feed it frames as they arrive, and it reports whether the
+// calibration in use still agrees with what the two sensors see.
+
+#include <cstddef>
+#include <deque>
+#include <optional>
+
+#include "cdm/camera.hpp"
+#include "cdm/objective.hpp"
+#include "cdm/search.hpp"
+#include "cdm/se3.hpp"
+
+namespace cdm {
+
+struct MonitorOptions {
+  /// Use every stride-th frame. Frames a tenth of a second apart show almost
+  /// the same scene, and it is variety of scenes that makes the estimate
+  /// reliable, so the window is spread over time instead.
+  std::size_t frame_stride = 3;
+  std::size_t window = 25;   ///< sampled frames scored together: 7.5 s at 10 Hz with stride 3
+  std::size_t hop = 5;       ///< sampled frames between checks: 1.5 s
+
+  EstimateOptions search;    ///< how the best nearby calibration is found
+
+  double alarm_deg = 0.4;    ///< an estimated error at least this large counts against the calibration
+  int checks_to_alarm = 2;   ///< consecutive bad checks before the alarm is raised
+  int checks_to_clear = 2;   ///< consecutive good checks before it is cleared
+
+  /// What the monitor reads on a calibration known to be good, taken when the
+  /// sensors are set up. It is subtracted from every later estimate.
+  Vec6 baseline = Vec6::Zero();
+};
+
+enum class Health { kOk, kDrifted };
+
+struct Check {
+  std::size_t index = 0;         ///< 0, 1, 2, ... one per completed check
+  std::size_t first_frame = 0;   ///< oldest frame in the window, counted from the first push
+  std::size_t last_frame = 0;    ///< newest frame in the window
+
+  /// Estimated error of the calibration in use: the offset that takes the best
+  /// nearby calibration to the one in use, with the baseline removed.
+  Vec6 error = Vec6::Zero();
+  double error_deg = 0.0;        ///< rotation size of `error`
+  double score_gain = 0.0;       ///< relative score improvement the suggested calibration brings
+  Pose suggested;                ///< the calibration the search prefers
+  bool exceeds = false;          ///< error_deg >= alarm_deg
+  Health health = Health::kOk;   ///< state after this check
+};
+
+class DriftMonitor {
+ public:
+  DriftMonitor(const Camera& camera, const Pose& T_cam_lidar, const MonitorOptions& options = {});
+
+  /// Feed the next frame, in time order. Returns a result whenever a check ran.
+  std::optional<Check> push(Frame frame);
+
+  /// False when the next frame would be dropped by the stride. Callers can then
+  /// call skip() and save the cost of building a Frame for it.
+  bool wants_next() const { return pushed_ % options_.frame_stride == 0; }
+
+  /// Count a frame as seen without supplying it. Only valid when wants_next() is false.
+  void skip();
+
+  /// Replace the calibration in use, for example after recalibrating. Buffered
+  /// frames are kept; the alarm state starts again from Ok.
+  void set_calibration(const Pose& T_cam_lidar);
+
+  Health health() const { return health_; }
+  const Pose& calibration() const { return T_cam_lidar_; }
+  const MonitorOptions& options() const { return options_; }
+
+ private:
+  struct Buffered {
+    std::size_t frame_number;
+    Frame frame;
+  };
+
+  Camera camera_;
+  Pose T_cam_lidar_;
+  MonitorOptions options_;
+  std::deque<Buffered> buffer_;
+  std::vector<Frame> scratch_;   ///< contiguous copy of the window for scoring
+  std::size_t pushed_ = 0;
+  std::size_t sampled_since_check_ = 0;
+  std::size_t checks_ = 0;
+  int bad_streak_ = 0;
+  int good_streak_ = 0;
+  Health health_ = Health::kOk;
+};
+
+/// One estimate on a fixed set of frames, without any state: the building block
+/// of DriftMonitor::push, exposed for experiments.
+Check check_calibration(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, const MonitorOptions& options);
+
+}  // namespace cdm

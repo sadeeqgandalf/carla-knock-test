@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gcc release
+            cxx: g++
+            flags: -DCMAKE_BUILD_TYPE=Release
+          - name: clang release
+            cxx: clang++
+            flags: -DCMAKE_BUILD_TYPE=Release
+          - name: gcc address and undefined-behaviour sanitizers
+            cxx: g++
+            flags: -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCDM_SANITIZE=ON
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build clang libeigen3-dev libgtest-dev
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} ${{ matrix.flags }}
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build --output-on-failure
