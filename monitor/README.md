@@ -1,6 +1,6 @@
 # calib-drift-monitor
 
-> This is the copy inside [carla-knock-test](../README.md). It has gained `--sweep`, `--min-travel`, `--min-agreement` and `--surroundings`, all off unless asked for, so everything below still holds. What they do about the false alarms is told one level up.
+> This is the copy inside [carla-knock-test](../README.md). It has gained `--sweep`, `--min-travel`, `--min-agreement`, `--place beam` and `--surroundings`, all off unless asked for, so the results below still hold. What they do about the false alarms is told one level up.
 
 A robot or self-driving car that carries a camera and a lidar (a spinning laser range finder) has to know exactly how the two are mounted relative to each other. That is the *calibration*. If a sensor is knocked, or its mount flexes by a fraction of a degree, every laser point lands on the wrong pixel, and nothing announces it.
 
