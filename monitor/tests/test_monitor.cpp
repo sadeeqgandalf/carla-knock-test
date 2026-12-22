@@ -275,6 +275,25 @@ TEST_F(MonitorTest, ATurnStraightSidewaysNeedsASecondLookEveryTime) {
   }
 }
 
+TEST_F(MonitorTest, CountingDotsForgivesASmallTiltAndNothingElse) {
+  std::vector<Frame> window;
+  for (std::size_t i = 0; i < 8; ++i) window.push_back(frame(i, kNever, Vec6::Zero()));
+  MonitorOptions angle = small_options();
+  angle.baseline = check_calibration(window, rig().camera, rig().T_cam_lidar, angle).error;   // the scene's own small bias
+  MonitorOptions dots = angle;
+  dots.measure = Measure::kDots;
+  const auto verdict = [&](const Vec6& off, const MonitorOptions& options) {
+    return check_calibration(window, rig().camera, apply_offset(rig().T_cam_lidar, off), options);
+  };
+  const Vec6 tilt = make_offset(0.0, 0.0, 0.6), sideways = make_offset(0.0, 0.6, 0.0), up = make_offset(0.6, 0.0, 0.0);
+  EXPECT_TRUE(verdict(tilt, angle).exceeds);
+  EXPECT_FALSE(verdict(tilt, dots).exceeds) << "the average dot is still close to its place";
+  for (const Vec6& turned : {sideways, up, make_offset(0.0, 0.0, 2.0)}) {
+    EXPECT_TRUE(verdict(turned, angle).exceeds);
+    EXPECT_TRUE(verdict(turned, dots).exceeds);
+  }
+}
+
 TEST(MonitorOptionsCheck, RejectsSettingsThatCanNeverProduceACheck) {
   const SyntheticRig rig = synthetic_rig();
   for (const int which : {0, 1, 2, 3, 4}) {

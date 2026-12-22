@@ -1,1 +1,1 @@
---sweep cw --min-travel 1 --place beam --surroundings 15 --wide-gamma 0.9 --min-agreement 4 --look-further always
+--sweep cw --min-travel 1 --place beam --surroundings 15 --wide-gamma 0.9 --min-agreement 4 --look-further always --measure dots

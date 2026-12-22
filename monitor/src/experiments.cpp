@@ -15,6 +15,21 @@ Vec3 Rng::unit_vector() {
   }
 }
 
+std::vector<std::pair<double, Vec6>> injection_errors(const InjectionConfig& config, Rng& rng) {
+  std::vector<std::pair<double, Vec6>> errors;
+  for (const double level : config.rotation_deg) {
+    // With nothing injected every trial would be identical, so one is enough.
+    const int repeats = level == 0.0 ? 1 : config.trials_per_level;
+    for (int repeat = 0; repeat < repeats; ++repeat) {
+      Vec6 error = Vec6::Zero();
+      error.head<3>() = deg2rad(level) * rng.unit_vector();
+      errors.emplace_back(level, error);
+    }
+  }
+  for (const Vec6& error : config.exactly) errors.emplace_back(rotation_deg(error), error);
+  return errors;
+}
+
 std::vector<InjectionTrial> run_injection_trials(FrameSpan frames, const Camera& camera, const Pose& T_reference,
                                                  const InjectionConfig& config) {
   std::vector<InjectionTrial> trials;
@@ -24,34 +39,30 @@ std::vector<InjectionTrial> run_injection_trials(FrameSpan frames, const Camera&
   std::size_t window_index = 0;
   for (std::size_t first = 0; first + config.window <= frames.size(); first += config.hop, ++window_index) {
     const FrameSpan window(&frames[first], config.window);
-    for (const double level : config.rotation_deg) {
-      // With nothing injected every trial would be identical, so one is enough.
-      const int repeats = level == 0.0 ? 1 : config.trials_per_level;
-      for (int repeat = 0; repeat < repeats; ++repeat) {
-        InjectionTrial trial;
-        trial.window_index = window_index;
-        trial.first_frame = first;
-        trial.injected_deg = level;
-        trial.injected.head<3>() = deg2rad(level) * rng.unit_vector();
+    for (const auto& [size_deg, error] : injection_errors(config, rng)) {
+      InjectionTrial trial;
+      trial.window_index = window_index;
+      trial.first_frame = first;
+      trial.injected_deg = size_deg;
+      trial.injected = error;
 
-        const Pose T_disturbed = apply_offset(T_reference, trial.injected);
-        trial.fraction_worse = neighbour_test(window, camera, T_disturbed, config.test_step).fraction_worse();
+      const Pose T_disturbed = apply_offset(T_reference, trial.injected);
+      trial.fraction_worse = neighbour_test(window, camera, T_disturbed, config.test_step).fraction_worse();
 
-        const Check check = check_calibration(window, camera, T_disturbed, config.monitor);
-        const Estimate& refined = check.estimate;
-        trial.correction = refined.offset;
-        trial.agreement = check.agreement;
-        trial.beats_chance = check.beats_chance;
-        trial.exceeds = check.exceeds;
-        trial.residual = offset_between(T_reference, apply_offset(T_disturbed, refined.offset));
-        trial.pixels_before = mean_pixel_shift(window, camera, T_reference, T_disturbed);
-        trial.pixels_after = mean_pixel_shift(window, camera, T_reference, apply_offset(T_disturbed, refined.offset));
-        trial.start_score = refined.start_score;
-        trial.end_score = refined.end_score;
-        trial.evaluations = refined.evaluations;
-        trial.took_wide_proposal = refined.took_wide_proposal;
-        trials.push_back(trial);
-      }
+      const Check check = check_calibration(window, camera, T_disturbed, config.monitor);
+      const Estimate& refined = check.estimate;
+      trial.correction = refined.offset;
+      trial.agreement = check.agreement;
+      trial.beats_chance = check.beats_chance;
+      trial.exceeds = check.exceeds;
+      trial.residual = offset_between(T_reference, apply_offset(T_disturbed, refined.offset));
+      trial.pixels_before = mean_pixel_shift(window, camera, T_reference, T_disturbed);
+      trial.pixels_after = mean_pixel_shift(window, camera, T_reference, apply_offset(T_disturbed, refined.offset));
+      trial.start_score = refined.start_score;
+      trial.end_score = refined.end_score;
+      trial.evaluations = refined.evaluations;
+      trial.took_wide_proposal = refined.took_wide_proposal;
+      trials.push_back(trial);
     }
   }
   return trials;

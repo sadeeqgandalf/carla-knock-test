@@ -8,6 +8,8 @@ the parts of README.md and docs/index.html between their <!-- begin X --> and <!
 """
 import csv
 import json
+import math
+import random
 import re
 from pathlib import Path
 from statistics import median
@@ -20,10 +22,14 @@ ALARM = 0.4  # degrees; a reading this large counts as a bad check
 TOWNS = ["Town01", "Town02", "Town03", "Town04", "Town05"]
 SPEEDS = [0, 30, 60, 90, 120]
 VERSIONS = ("old", "new")
-LABEL = {"old": "before", "new": "four fixes", "final": "all six fixes"}
+LABEL = {"old": "before", "new": "four fixes", "final": "all six fixes", "repaired": "repaired rules", "network": "network"}
 # The two blind tests, each on drives the monitor had never seen when its settings were frozen.
 FIRST = {"folder": BLIND, "drives": "blind_drives.txt", "versions": VERSIONS}
 SECOND = {"folder": RESULTS / "blind2", "drives": "blind_drives_2.txt", "versions": ("old", "new", "final")}
+# Four versions, counted in minutes on watch, every number with a range. Planned in knock/third_test.md, rehearsed on the drives of the second test.
+THIRD = {"folder": RESULTS / "blind3", "drives": "blind_drives_3.txt", "versions": ("old", "final", "repaired", "network")}
+REHEARSAL = {**THIRD, "folder": RESULTS / "rehearsal", "drives": "blind_drives_2.txt"}
+CHECK_S, HOPS = 1.5, 5  # one check is 5 scenes, 3 frames apart, at 10 frames a second; so 5 checks in a row share scenes
 
 
 # ---- reading
@@ -74,6 +80,63 @@ def degrees(x, digits=2):
 
 def table(head, lines):
     return "\n".join(["| " + " | ".join(head) + " |", "|" + "---|" * len(head), *("| " + " | ".join(map(str, l)) + " |" for l in lines)]) + "\n"
+
+
+# ---- how sure
+
+def crossing(goes_down, target, low, high):
+    """Where a falling function passes the target."""
+    for _ in range(60):
+        middle = (low + high) / 2
+        low, high = (middle, high) if goes_down(middle) > target else (low, middle)
+    return (low + high) / 2
+
+
+def poisson_range(n):
+    """The averages for which seeing n rare events, or something more extreme, is not a 1 in 40 surprise either way."""
+    at_most = lambda k, mean: sum(math.exp(i * math.log(mean) - mean - math.lgamma(i + 1)) for i in range(k + 1))
+    return (0.0 if n == 0 else crossing(lambda m: at_most(n - 1, m), 0.975, 1e-9, n + 1)), crossing(lambda m: at_most(n, m), 0.025, 1e-9, 4 * n + 20)
+
+
+def exact_range(k, n):
+    """The same for k out of n separate tries."""
+    def at_most(j, p):
+        return sum(math.exp(math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1) + i * math.log(p) + (n - i) * math.log1p(-p)) for i in range(j + 1))
+    return (0.0 if k == 0 else crossing(lambda p: at_most(k - 1, p), 0.975, 1e-12, 1 - 1e-12)), (1.0 if k == n else crossing(lambda p: at_most(k, p), 0.025, 1e-12, 1 - 1e-12))
+
+
+def drawn(drives, value, rounds=4000):
+    """Draw as many drives as there are, at random and with repeats, again and again. Where does the value land in 95 of 100 draws?
+    Whole drives, because neighbouring checks see mostly the same scenes."""
+    dice = random.Random(1)
+    out = sorted(v for _ in range(rounds) if (v := value(dice.choices(drives, k=len(drives)))) is not None)
+    return (out[int(0.025 * len(out))], out[int(0.975 * len(out))]) if out else (0.0, 1.0)
+
+
+def ratio(pairs):
+    whole = sum(w for _, w in pairs)
+    return sum(p for p, _ in pairs) / whole if whole else None
+
+
+def share(pairs, sharing=1):
+    """How many out of how many, over all drives, and the 95% range: the wider one of drawing whole drives and of the exact range
+    for separate tries. `sharing` checks in a row see some of the same scenes and count as one try."""
+    part, whole = sum(p for p, _ in pairs), sum(w for _, w in pairs)
+    if not whole:
+        return None
+    few, tries = min(part, whole - part), max(1, whole // sharing)
+    low, high = exact_range(min(tries, math.ceil(few / sharing)), tries)
+    low, high = (low, high) if part <= whole - part else (1 - high, 1 - low)
+    a, b = drawn(pairs, ratio)
+    return {"part": part, "whole": whole, "low": min(low, a), "high": max(high, b)}
+
+
+def rate(pairs, per):
+    """Rare events for each `per` minutes: pairs of (events, minutes). The wider one of drawing whole drives and of the Poisson range."""
+    events, minutes = sum(e for e, _ in pairs), sum(m for _, m in pairs)
+    low, high = (per * m / minutes for m in poisson_range(events))
+    a, b = drawn(pairs, ratio)
+    return {"events": events, "minutes": round(minutes, 1), "rate": per * events / minutes, "low": min(low, per * a), "high": max(high, per * b)}
 
 
 # ---- the simulator
@@ -232,6 +295,104 @@ def blind(test):
     return out, (table(["", *head], lines), table(["drive", *head], [[o["drive"].replace("_drive_", " "), *(cell(o[v]) for v in versions)] for o in out["drives"]]))
 
 
+DIRECTIONS = {"left": (0, 2, 0), "right": (0, -2, 0), "up": (-2, 0, 0), "down": (2, 0, 0), "tilted": (0, 0, 2)}   # turns of the camera itself, as in cdm monitor --knock
+
+
+def lights(checks, in_a_row=2, clear=2):
+    """Replay the rule for the alarm on the verdicts: the numbers of the checks at which the light goes on, and whether it is on at each."""
+    bad_ones, good_ones, on, starts, states = 0, 0, False, [], []
+    for i, r in enumerate(checks):
+        if r.get("unsure", 0) > 0:
+            states.append(on)
+            continue
+        bad_ones, good_ones = (bad_ones + 1, 0) if r["exceeds"] > 0 else (0, good_ones + 1)
+        if bad_ones >= in_a_row and not on:
+            on = True
+            starts.append(i)
+        if good_ones >= clear:
+            on = False
+        states.append(on)
+    return starts, states
+
+
+def third(test):
+    """The third blind test, and its rehearsal: four versions, every number for all minutes on watch and with a 95% range."""
+    folder, versions, listed = test["folder"], test["versions"], ROOT / "knock" / test["drives"]
+    drives = listed.read_text().split()
+    if not (folder / "frames.json").exists():
+        return None, {}
+    frames = json.loads((folder / "frames.json").read_text())
+    pieces = {d: range((frames.get(d, 0) + 599) // 600) for d in drives}
+    whole_minutes = {d: range(frames.get(d, 0) // 600) for d in drives}
+    wanted = [folder / v / rest for v in versions for d in drives for rest in (f"{d}.csv", *(f"errors/{d}_{k:02d}.csv" for k in pieces[d]), *(f"knock{deg}/{d}_{k:02d}.csv" for deg in ("0.5", "1") for k in whole_minutes[d]))]
+    if set(frames) != set(drives) or not all(f.exists() for f in wanted):
+        return None, {}  # all or nothing: no peeking at half a test
+    out = {"versions": versions, "drives": drives, "minutes": round(sum(frames[d] for d in drives) / 600, 1)}
+    for v in versions:
+        watch = {d: rows(folder / v / f"{d}.csv") for d in drives}
+        errors = {d: [r for k in pieces[d] for r in rows(folder / v / f"errors/{d}_{k:02d}.csv")] for d in drives}
+        one = {"alarms": {}, "errors": {}, "straight": {}, "knocks": {}}
+        for need in (2, 3, 4, 6):
+            one["alarms"][need] = rate([(len(lights(watch[d], need)[0]), len(watch[d]) * CHECK_S / 60) for d in drives], 10)
+        one["alarm_drives"] = count(drives, lambda d: bool(lights(watch[d])[0]))
+        one["bad"] = share([(count(watch[d], lambda r: r["exceeds"] > 0), len(watch[d])) for d in drives], HOPS)
+        one["on"] = share([(sum(lights(watch[d])[1]), len(watch[d])) for d in drives], HOPS)
+        along = {name: [-x for x in turn] for name, turn in DIRECTIONS.items()}      # an error of the calibration is a turn of the camera the other way
+        exact = lambda r, turn: abs(r["injected_deg"] - 2) < 0.01 and all(abs(r[f"inj_r{axis}"] - t) < 0.01 for axis, t in zip("xyz", turn))
+        for deg in (0, 0.5, 0.75, 1, 3):
+            one["errors"][deg] = share([(count(q := [r for r in errors[d] if r["injected_deg"] == deg], lambda r: r["exceeds"] > 0), len(q)) for d in drives])
+        one["fixed"] = share([(count(q := [r for r in errors[d] if r["injected_deg"] == 1], lambda r: r["residual_deg"] <= 0.3), len(q)) for d in drives])
+        for name, turn in along.items():
+            one["straight"][name] = share([(count(q := [r for r in errors[d] if exact(r, turn)], lambda r: r["exceeds"] > 0), len(q)) for d in drives])
+        for deg in ("0.5", "1"):
+            one["knocks"][deg] = {}
+            for need in (2, 3, 4, 6):
+                quiet, found, delay = [], [], []
+                for d in drives:
+                    runs = [(k, rows(folder / v / f"knock{deg}/{d}_{k:02d}.csv")) for k in whole_minutes[d]]
+                    tested = 0
+                    follow = 0
+                    for k, q in runs:
+                        starts, states = lights(q, need)
+                        before = [on for r, on in zip(q, states) if not r["knocked"]]
+                        if not any(r["knocked"] for r in q) or any(before):
+                            continue   # the car stood still, or the light was on already, so noticing means nothing
+                        tested += 1
+                        if starts:
+                            follow += 1
+                            delay.append(q[starts[0]]["time_s"] - (60 * k + 30))
+                    quiet.append(tested)
+                    found.append(follow)
+                one["knocks"][deg][need] = {**(share(list(zip(found, quiet))) or {"part": 0, "whole": 0, "low": 0, "high": 1}), "delay_s": round(median(delay), 1) if delay else None}
+        one["each"] = {d: {"minutes": round(len(watch[d]) * CHECK_S / 60, 1), "alarms": len(lights(watch[d])[0]), "bad": count(watch[d], lambda r: r["exceeds"] > 0), "checks": len(watch[d]),
+                           "line": [[r["time_s"], round(r["dots_px"], 1), int(r["exceeds"]), int(on)] for r, on in zip(watch[d], lights(watch[d])[1])]} for d in drives}
+        out[v] = one
+
+    def ranged(o, digits=0):
+        return "n/a" if o is None else f"{100 * o['part'] / o['whole']:.{digits}f}% ({100 * o['low']:.{digits}f} to {100 * o['high']:.{digits}f})"
+    cells = lambda f: [f(out[v]) for v in versions]
+    lines = [["**Nothing is wrong.** False alarms", *cells(lambda o: f"**{o['alarms'][2]['events']}** in {o['alarms'][2]['minutes']:.0f} minutes on watch")],
+             ["that is, in ten minutes", *cells(lambda o: f"**{o['alarms'][2]['rate']:.1f}** ({o['alarms'][2]['low']:.1f} to {o['alarms'][2]['high']:.1f})")],
+             ["Drives with a false alarm", *cells(lambda o: f"{o['alarm_drives']} of {len(drives)}")],
+             ["Checks that read as knocked", *cells(lambda o: ranged(o["bad"], 1))]]
+    for deg in (0.5, 0.75, 1, 3):
+        lines.append([f"**The camera is {deg:g}° out**, in any direction. Checks that notice", *cells(lambda o: ranged(o["errors"][deg]))])
+    lines.append(["The camera is 1° out. Checks that correct it to within 0.3°", *cells(lambda o: ranged(o["fixed"]))])
+    for deg in ("0.5", "1"):
+        if any(out[v]["knocks"][deg][2]["whole"] for v in versions):
+            followed = lambda k: f"{k['part']} of {k['whole']}" + (f", {k['delay_s']:.1f} s later" if k["delay_s"] is not None else "")
+            lines.append([f"**Knocked by {deg}°** in the middle of a minute. The alarm follows on", *cells(lambda o: followed(o["knocks"][deg][2]))])
+    head = [LABEL[v] for v in versions]
+    tables = {"main": table(["", *head], lines),
+              "straight": table(["2° exactly", *head], [[name, *cells(lambda o: ranged(o["straight"][name]))] for name in DIRECTIONS]),
+              "each": table(["drive", "minutes", *head], [[d.replace("_drive_", " "), f"{frames[d] / 600:.1f}", *(f"{'**' + str(o['alarms']) + ' false**, ' if o['alarms'] else ''}{o['bad']} of {o['checks']} bad" if o["checks"] else "hardly moved" for o in (out[v]["each"][d] for v in versions))] for d in drives])}
+    lines = []
+    for need in (2, 3, 4, 6):
+        lines.append([f"{need} bad checks in a row", *cells(lambda o: f"{o['alarms'][need]['rate']:.1f} false in ten minutes" + "".join(f"; {deg}° found {percent(k['part'], k['whole'])}" + (f" after {k['delay_s']:.0f} s" if k["delay_s"] is not None else "") for deg in ("0.5", "1") if (k := o["knocks"][deg][need])["whole"]))])
+    tables["patience"] = table(["The light needs", *head], lines)
+    return out, tables
+
+
 def taken_away():
     """The two causes the simulator had not shown: the final version on the 27 real drives seen by then, and the same without one of the two fixes. No vote."""
     if not FINAL.exists():
@@ -265,6 +426,46 @@ def big():
     for deg in (2, 3, 5, 10):
         lines.append([f"{deg}°", *(of(out[f"{v} {deg}"][k], out[f"{v} {deg}"][2]) for k in (0, 1) for v in ("old", "final"))])
     return out, table(["knock", "flagged, before", "flagged, all six fixes", "corrected to within 0.3°, before", "corrected to within 0.3°, all six fixes"], lines)
+
+
+STRAIGHT = {"left": "2° to the left", "right": "2° to the right", "up": "2° up", "down": "2° down", "tilt": "tilted by 2°"}
+
+
+def straight():
+    """Knocks straight along one axis, on the 37 real drives seen by now, and what the two repairs change."""
+    versions = {"old": "before", "final": "all six fixes", "repaired": "repaired"}
+    folder = RESULTS / "straight"
+    if not all(len(list((folder / f"{v}_{k}").glob("*.csv"))) == 37 for v in versions for k in ("nothing", *STRAIGHT)):
+        return None, ("", "")
+    runs = {(v, k): [q for f in sorted((folder / f"{v}_{k}").glob("*.csv")) if len(q := rows(f)) > 1] for v in versions for k in ("nothing", *STRAIGHT)}   # two checks make an alarm
+    out = {v: {"roads": len(runs[v, "nothing"]), "alarms": count(runs[v, "nothing"], lambda q: any(map(alarmed, q)))} for v in versions}
+    for (v, k), some in runs.items():
+        out[v][k] = [sum(count(q, lambda r: r["exceeds"] > 0) for q in some), sum(map(len, some))]
+    lines = [["Nothing is wrong. Drives with a false alarm", *(f"{out[v]['alarms']} of {out[v]['roads']}" for v in versions)],
+             ["Nothing is wrong. Checks that read as knocked", *(of(*out[v]["nothing"]) for v in versions)],
+             *([f"The camera is {label}. Checks that notice", *(of(*out[v][k]) for v in versions)] for k, label in STRAIGHT.items())]
+    main_table = table(["", *versions.values()], lines)
+
+    # The same healthy checks, judged once by the angle and once by how far that moves the dots on the photo
+    agree, limit_px = cut_off(ROOT / "knock/repaired_settings.txt"), {}
+    def judged(q, large):
+        bad_ones, streak, alarm = 0, 0, False
+        for r in q:
+            big = large(r)
+            one = (big and r["agree_t"] >= agree) or r["lost"] > 0
+            bad_ones += one
+            if big and not one:
+                continue                          # unsure: it neither raises nor clears the alarm
+            streak = streak + 1 if one else 0
+            alarm |= streak >= 2
+        return bad_ones, alarm
+    lines = []
+    for label, large in (("turned by 0.4° or more", lambda r: r["error_deg"] >= ALARM), *((f"average dot {px:g} pixels off or more", lambda r, px=px: r["dots_px"] >= px) for px in (4, 5, 6))):
+        verdicts = [judged(q, large) for q in runs["repaired", "nothing"]]
+        lines.append([label, of(sum(b for b, _ in verdicts), out["repaired"]["nothing"][1]), f"{sum(a for _, a in verdicts)} of {len(verdicts)}"])
+        limit_px[label] = [sum(b for b, _ in verdicts), sum(a for _, a in verdicts)]
+    out["measures"] = limit_px
+    return out, (main_table, table(["a check counts as bad when the camera reads", "healthy checks", "drives with a false alarm"], lines))
 
 
 def left_over():
@@ -357,13 +558,22 @@ def main():
     away, away_table = taken_away()
     sits, sits_table = heights()
     large, big_table = big()
+    along, along_tables = straight()
     first, first_tables = blind(FIRST)
     second, second_tables = blind(SECOND)
-    (ROOT / "docs/data/results.json").write_text(json.dumps({"speed": speed, "places": place_count, "walls": wall, "agreement": vote, "knocks": knock, "blind": first, "blind2": second, "big": large,
+    rehearsed, rehearsed_tables = third(REHEARSAL)
+    last, last_tables = third(THIRD)
+    (ROOT / "docs/data/results.json").write_text(json.dumps({"speed": speed, "places": place_count, "walls": wall, "agreement": vote, "knocks": knock, "blind": first, "blind2": second, "rehearsal": rehearsed, "blind3": last, "big": large, "straight": along,
                                                                "lasers": away and {"drives": away["all"]["drives"], "without": away["no lasers"], "with": away["all"]}}))
 
     text = ["# Every result\n", "Written by `tools/summarise.py` from the CSV files in this folder. A window is the 25 scenes that one check looks at.\n",
             f"- before: the first monitor's own settings\n- four fixes: `{SETTINGS.read_text().strip()}`" + (f"\n- all six fixes: `{FINAL.read_text().strip()}`" if FINAL.exists() else "") + "\n"]
+    names = {"main": "", "straight": "### Turned straight along one axis, by 2°\n", "patience": "### How many bad checks in a row before the light goes on\n", "each": "### Drive by drive\n"}
+    ranges = "The numbers in brackets are the 95% range: the wider one of what comes out when whole drives are drawn at random again and again, and of the exact range for that few separate tries. A check counts as a second and a half on watch."
+    if last:
+        text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", *(x for k in names for x in (names[k], last_tables[k]) if x)]
+    if rehearsed:
+        text += ["## Dress rehearsal for the third test\n", f"The same runs on the ten drives of the second test, to try out the whole machinery. No blind test: these drives had been looked at when the repaired rules and the network were made. {'' if last else ranges}\n", *(x for k in names for x in (names[k], rehearsed_tables[k]) if x)]
     if second:
         text += ["## Second blind test: ten KITTI drives\n", *second_tables]
         if left_over():
@@ -373,7 +583,10 @@ def main():
     if away:
         text += ["## What the two later fixes add\n", "The final settings on the 27 real drives seen before the second blind test, then without one of the two. Every reading of 0.4° or more counts here, whether or not the scenes back it, and there is no second search.\n", away_table]
     if big_table:
-        text += ["## Big knocks\n", "Far larger than any the settings were chosen on, on the same 27 real drives. One check each.\n", big_table]
+        text += ["## Big knocks\n", "Far larger than any the settings were chosen on, on the same 27 real drives, each in a random direction. One check each.\n", big_table]
+    if along:
+        text += ["## Knocks straight along one axis\n", f"On all 37 real drives seen by now. Random directions had hidden a weak spot: turned straight sideways, up or down, the camera could slip past the six fixes. The last column has two repairs, `{(ROOT / 'knock/repaired_settings.txt').read_text().strip()}`.\n", along_tables[0],
+                 "The second repair: one degree of tilt moves the average dot on KITTI's photo by 6.5 pixels, one degree sideways by 16. The same healthy checks, judged by the angle or by the dots. 0.4° in the middle of the photo are 5 pixels.\n", along_tables[1]]
     if sits:
         text += ["## Where the lasers sit\n", "Height above the point the scan is measured from, found from the scan itself (`cdm lasers`).\n", sits_table]
     text += ["## Simulator: the sideways reading at five speeds\n", "The camera is mounted perfectly and the photos are the same at every speed, so every reading should be zero.\n", speed_table,
@@ -394,7 +607,11 @@ def main():
                  f"{percent(*second['errors']['final']['1'])} of checks see one of 1°, and when it came half-way down the road, the alarm followed on {late['found']} of the {late['quiet']} drives that had been quiet. Ten drives are few, so the checks say more than the drives. What still fools it is [further down](#what-it-still-cant-do).")
         shares = {v: [100 * large[f"{v} {deg}"][0] / large[f"{v} {deg}"][2] for deg in (2, 3, 5, 10)] for v in ("old", "final")}
         span = {v: f"{min(s):.0f}% to {max(s):.0f}%" for v, s in shares.items()}
-        price = f"There is a price: on the 27 real drives seen by then, {span['final']} of checks notice a knock of 2° to 10°. With the first monitor it was {span['old']}."
+        price = f"There is a price: on the 27 real drives seen by then, {span['final']} of checks notice a knock of 2° to 10° in a random direction. With the first monitor it was {span['old']}."
+        if along:
+            seen = {v: [100 * along[v][k][0] / along[v][k][1] for k in ("left", "right", "up", "down")] for v in ("old", "final", "repaired")}
+            price += (f" Turned straight left, right, up or down by 2°, the camera slips past far more often: only {min(seen['final']):.0f}% to {max(seen['final']):.0f}% of checks notice. Kerbs and roofs slide along themselves in a sideways turn, posts when it turns up or down, "
+                      f"so half of the edges still fit. Looking further away at every check brings that back to {min(seen['repaired']):.0f}% to {max(seen['repaired']):.0f}% (`--look-further always`).")
         fill(ROOT / "README.md", {"short": short, "big": price, "blind": second_tables[0], "first": told, "cone": cone, "causes": causes(speed, wall, place_count, vote, away)})
         fill(ROOT / "docs/index.html", {"result": f'  <p class="result">My monitor is there to warn when the camera gets knocked. It cried wolf, and a simulator showed me why. On ten real roads it had never seen, false alarms went from <b>{alarms["old"]}</b> to <b>{alarms["final"]}</b>, and wrong readings from <b>{misread["old"]}</b> of checks to <b>{misread["final"]}</b>.</p>\n'})
     print((RESULTS / "README.md").read_text())

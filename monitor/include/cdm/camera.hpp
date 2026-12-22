@@ -36,6 +36,10 @@ struct Camera {
   double focal_px() const { return P(0, 0); }
 };
 
+/// How far a small turn of the camera moves the dots on its photo, in pixels: the root mean square over the whole photo.
+/// `turn` is a rotation vector in radians. Dots are taken to be far away, so the camera's position does not matter.
+double dots_off_px(const Camera& camera, const Vec3& turn);
+
 /// Closest depth, in metres, at which a point is still projected.
 constexpr double kMinDepthM = 0.5;
 

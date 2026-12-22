@@ -338,6 +338,25 @@ TEST_F(AlignmentTest, InjectionTrialsCoverEveryWindowAndLevel) {
   EXPECT_NE(trials[1].injected, other[1].injected);
 }
 
+TEST_F(AlignmentTest, ExactErrorsComeAfterTheRandomOnesAndLeaveThemAsTheyWere) {
+  InjectionConfig config;
+  config.window = 6;
+  config.hop = 6;
+  config.rotation_deg = {1.0};
+  config.trials_per_level = 1;
+  const std::vector<InjectionTrial> random = run_injection_trials(frames(), rig().camera, rig().T_cam_lidar, config);
+  config.exactly = {make_offset(0.0, 2.0, 0.0), make_offset(0.0, 0.0, -2.0)};
+  const std::vector<InjectionTrial> both = run_injection_trials(frames(), rig().camera, rig().T_cam_lidar, config);
+  ASSERT_EQ(random.size(), 2u);
+  ASSERT_EQ(both.size(), 6u);
+  for (std::size_t window = 0; window < 2; ++window) {
+    EXPECT_EQ(both[3 * window].injected, random[window].injected);
+    EXPECT_EQ(both[3 * window + 1].injected, config.exactly[0]);
+    EXPECT_EQ(both[3 * window + 2].injected, config.exactly[1]);
+    EXPECT_NEAR(both[3 * window + 2].injected_deg, 2.0, 1e-9);
+  }
+}
+
 TEST_F(AlignmentTest, InjectionTrialsWithNoRoomForAWindowAreEmpty) {
   InjectionConfig config;
   config.window = frames().size() + 1;

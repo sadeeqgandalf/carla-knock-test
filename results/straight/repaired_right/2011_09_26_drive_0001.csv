@@ -1,0 +1,4 @@
+check,first_frame,last_frame,time_s,knocked,err_rx,err_ry,err_rz,error_deg,score_gain,exceeds,health,agree_t,share_better,unsure,chance_t,lost,chance_upright,chance_level,dots_px
+0,0,72,7.2,1,0.05,2.025,0.125,2.02947,0.953335,1,ok,8.5275,1,0,6.30633,0,-2.10504,6.7854,32.3998
+1,15,87,8.7,1,0.05,2.025,0.1,2.02808,0.782034,1,drifted,8.13855,1,0,8.84532,0,-2.07112,9.51791,32.4013
+2,30,102,10.2,1,-0.05,2,-0.05,2.00125,0.961967,1,drifted,8.09435,0.96,0,7.46231,0,-2.10335,8.15285,32.0285

@@ -28,8 +28,10 @@ LidarScan read_velodyne_bin(const std::string& path) {
 
   LidarScan scan;
   scan.points.reserve(raw.size() / 4);
+  scan.shine.reserve(raw.size() / 4);
   for (std::size_t i = 0; i + 3 < raw.size(); i += 4) {
     scan.points.emplace_back(raw[i], raw[i + 1], raw[i + 2]);
+    scan.shine.push_back(raw[i + 3]);
   }
   return scan;
 }
@@ -259,15 +261,19 @@ LidarEdges depth_discontinuities(const LidarScan& scan, const LidarEdgeParams& p
   return edges;
 }
 
-void correct_sweep(LidarEdges& edges, const SweepMotion& motion) {
+Eigen::Vector3f at_photo_time(const Eigen::Vector3f& p, const SweepMotion& motion) {
   const float seconds_per_radian = (motion.clockwise ? -1.f : 1.f) * motion.period_s / (2.f * kPiF);
+  const float t = std::atan2(p.y(), p.x()) * seconds_per_radian;   // zero straight ahead
+  const float turn = motion.yaw_rate * t;
+  const float c = std::cos(turn);
+  const float s = std::sin(turn);
+  return Eigen::Vector3f(c * p.x() - s * p.y(), s * p.x() + c * p.y(), p.z()) + motion.velocity * t;
+}
+
+void correct_sweep(LidarEdges& edges, const SweepMotion& motion) {
   for (Eigen::Index i = 0; i < edges.points.cols(); ++i) {
     const Eigen::Vector3f p = edges.points.col(i);
-    const float t = std::atan2(p.y(), p.x()) * seconds_per_radian;   // zero straight ahead
-    const float turn = motion.yaw_rate * t;
-    const float c = std::cos(turn);
-    const float s = std::sin(turn);
-    edges.points.col(i) = Eigen::Vector3f(c * p.x() - s * p.y(), s * p.x() + c * p.y(), p.z()) + motion.velocity * t;
+    edges.points.col(i) = at_photo_time(p, motion);
   }
 }
 

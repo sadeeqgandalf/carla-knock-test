@@ -1,0 +1,2 @@
+check,first_frame,last_frame,time_s,knocked,err_rx,err_ry,err_rz,error_deg,score_gain,exceeds,health,agree_t,share_better,unsure,chance_t,lost,chance_upright,chance_level,dots_px
+0,0,92,9.2,1,5.6,0.125,-2.55,6.15452,2.22757,1,ok,2.9142,0.64,0,2.49105,1,4.75429,-2.27286,73.3714

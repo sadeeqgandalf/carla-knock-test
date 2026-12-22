@@ -3,6 +3,7 @@
 // neighbour test and the refinement make of it.
 
 #include <cstdint>
+#include <utility>
 #include <random>
 #include <vector>
 
@@ -37,6 +38,7 @@ struct InjectionConfig {
   std::size_t hop = 5;                    ///< frames between window starts
   std::vector<double> rotation_deg = {0.0, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0};
   int trials_per_level = 3;               ///< random rotation axes tried per window and level
+  std::vector<Vec6> exactly;              ///< further errors, the same in every window: random directions can hide a weak spot
   std::uint64_t seed = 1;
   MonitorOptions monitor;                 ///< its window, hop and stride are not used: see above
   Vec6 test_step = make_offset(0.25, 0.25, 0.25);
@@ -60,6 +62,11 @@ struct InjectionTrial {
   double beats_chance = 0.0;        ///< how clearly the disturbed calibration beats chance
   bool exceeds = false;             ///< the monitor's verdict on this window
 };
+
+/// The errors to add in the next window, each with its size in degrees: random directions for every level first, then
+/// the exact ones. Called once per window with the same generator, so two monitors that look at the same windows get
+/// the same errors.
+std::vector<std::pair<double, Vec6>> injection_errors(const InjectionConfig& config, Rng& rng);
 
 /// For every window and every error level: disturb the reference calibration by
 /// a rotation of that size about a random axis, then run the neighbour test and

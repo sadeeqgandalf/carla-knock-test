@@ -1,0 +1,4 @@
+check,first_frame,last_frame,time_s,knocked,err_rx,err_ry,err_rz,error_deg,score_gain,exceeds,health,agree_t,share_better,unsure,chance_t,lost
+0,0,73,7.3,1,0.05,2.075,0.075,2.07696,7.52392,1,ok,20.196,1,0,3.63638,1
+1,15,103,10.3,1,0.075,2.05,0.1,2.05381,11.2059,1,drifted,24.719,1,0,2.82249,1
+2,30,119,11.9,1,0.075,2.025,0.075,2.02778,7.71397,1,drifted,23.8973,1,0,2.94911,1

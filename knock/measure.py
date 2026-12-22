@@ -19,6 +19,17 @@ That was the first blind test. It showed two more causes, which the simulator ha
     knock/measure.py why     --data ~/datasets/kitti_fresh2 --out results/why --drives 2011_09_26_drive_0070 2011_09_26_drive_0093
 
 The last one came after the second blind test, to see whether the half-way step causes the false alarms that are left.
+Until then every knock had a random direction. Turned straight left, right, up or down, the camera could slip past the
+final settings. And the last two false alarms both read a small tilt, which hardly moves the dots on the photo. Hence
+knock/repaired_settings.txt, which looks further away at every check and counts pixels instead of degrees, and
+
+    knock/measure.py straight --data ~/datasets --out results/straight             2 degrees straight along one axis, on all 37 real drives seen by now
+
+Then came a network that learns to do the same job (net/). It gets the same runs as the rules. The third blind test,
+planned in knock/third_test.md, and before it a dress rehearsal on ten drives we know:
+
+    knock/measure.py third   --data ~/datasets/kitti_fresh2 --out results/rehearsal --drives $(cat knock/blind_drives_2.txt)
+    knock/measure.py third   --data ~/datasets/kitti_long   --out results/blind3    --drives $(cat knock/blind_drives_3.txt)
 
 "New settings" are the contents of knock/new_settings.txt. Runs that already have a CSV are skipped, so this can be
 stopped and started again. --jobs runs several at once; set CDM_THREADS to share the processor between them.
@@ -49,7 +60,7 @@ def run(*args, out):
 def work(command, out):
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_suffix(".part")
-    subprocess.run([*command, "--out", part], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([*command, "--out", part], check=True, stdout=subprocess.DEVNULL, cwd=ROOT)   # the settings name the network's file from here
     part.rename(out)
     print(out, flush=True)
 
@@ -167,6 +178,47 @@ def why(data, out, drives):
         run("monitor", *kitti_drive(data, drive), *options, out=out / f"hit_{drive}.csv")
 
 
+STRAIGHT = {"nothing": "0,0,0", "left": "0,2,0", "right": "0,-2,0", "up": "-2,0,0", "down": "2,0,0", "tilt": "0,0,2"}  # where the camera looks afterwards
+
+
+def straight(data, out):
+    """Knocks along one axis. Kerbs and roofs slide along themselves when the camera turns sideways, and poles when it tilts."""
+    known = [(name, options[:2]) for name, options in seen_by_now(data) if name.startswith("2011")]
+    known += [(name, kitti_drive(data / "kitti_fresh2", name)) for name in (ROOT / "knock/blind_drives_2.txt").read_text().split()]
+    for version, chosen in (("old", []), ("final", settings("final")), ("repaired", settings("repaired"))):
+        for knock, turn in STRAIGHT.items():
+            for name, folder in known:
+                run("monitor", *folder, *chosen, "--knock", turn, "--knock-frame", 0, out=out / f"{version}_{knock}/{name}.csv")
+
+
+MINUTE = 600   # frames, at ten a second
+
+
+def third(data, out, drives):
+    """The third blind test. Every version gets the same roads, the same errors and the same knocks."""
+    out.mkdir(parents=True, exist_ok=True)
+    versions = {"old": [], **{name: settings(name) for name in ("final", "repaired", "network")}}
+    known = out / "frames.json"
+    frames = json.loads(known.read_text()) if known.exists() else {}
+    for name, options in versions.items():
+        (out / f"{name}_settings.txt").write_text(" ".join(options) + "\n")
+    for drive in drives:
+        folder, own = kitti_drive(data, drive), int(drive[8:10]) * 10000 + int(drive[-4:])   # a number of its own, so that chance repeats itself
+        n = frames[drive] = len(list((folder[1] / "velodyne_points/data").glob("*.bin")))
+        known.write_text(json.dumps(frames, indent=1, sort_keys=True) + "\n")
+        for name, options in versions.items():
+            watch = "network" if name == "network" else "monitor"
+            run(watch, *folder, *options, out=out / f"{name}/{drive}.csv")   # from start to end, nothing wrong
+            for k in range((n + MINUTE - 1) // MINUTE):
+                minute = [*folder, *options, "--first", k * MINUTE, "--until", (k + 1) * MINUTE, "--seed", own * 100 + k]
+                # Errors added to windows that share no scene: four in random directions, then what is wrong once the camera
+                # has turned by exactly 2 degrees to the left, right, up, down, and tilted.
+                run("inject", *minute, "--hop", 25, "--levels", "0,0.5,0.75,1,3", "--trials", 1, "--exactly", "0,-2,0/0,2,0/2,0,0/-2,0,0/0,0,-2", out=out / f"{name}/errors/{drive}_{k:02d}.csv")
+                if (k + 1) * MINUTE <= n:
+                    for deg in (0.5, 1):   # knocked in the middle of the minute, in a random direction
+                        run(watch, *minute, "--knock-deg", deg, "--knock-frame", k * MINUTE + MINUTE // 2, out=out / f"{name}/knock{deg}/{drive}_{k:02d}.csv")
+
+
 def kitti(data, out, drives, final):
     """The first monitor's settings and the new ones on the same drives, run exactly as a user would run them."""
     out.mkdir(parents=True, exist_ok=True)
@@ -188,9 +240,9 @@ def kitti(data, out, drives, final):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["studied", "causes", "dev", "fixed", "kitti", "surroundings", "lasers", "large", "final", "why"])
+    ap.add_argument("what", choices=["studied", "causes", "dev", "fixed", "kitti", "surroundings", "lasers", "large", "final", "why", "straight", "third"])
     ap.add_argument("--data", type=lambda s: Path(s).expanduser(), required=True)
-    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--out", type=lambda s: Path(s).expanduser().resolve(), required=True)
     ap.add_argument("--towns", nargs="*", default=TOWNS)
     ap.add_argument("--drives", nargs="*", default=[])
     ap.add_argument("--final", action="store_true", help="run knock/final_settings.txt as well")
@@ -200,10 +252,10 @@ if __name__ == "__main__":
         {"causes": causes, "fixed": fixed, "final": final}[a.what](a.data, a.out, a.towns)
     elif a.what == "kitti":
         kitti(a.data, a.out, a.drives, a.final)
-    elif a.what == "why":
-        why(a.data, a.out, a.drives)
+    elif a.what in ("why", "third"):
+        {"why": why, "third": third}[a.what](a.data, a.out, a.drives)
     else:
-        {"studied": studied, "dev": dev, "surroundings": surroundings, "lasers": lasers, "large": large}[a.what](a.data, a.out)
+        {"studied": studied, "dev": dev, "surroundings": surroundings, "lasers": lasers, "large": large, "straight": straight}[a.what](a.data, a.out)
     with ThreadPoolExecutor(a.jobs) as pool:
         for done in [pool.submit(work, *one) for one in queue]:
             done.result()

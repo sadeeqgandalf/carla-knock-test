@@ -13,6 +13,7 @@ namespace cdm {
 /// The order matters: consecutive points in a ring are neighbours in angle.
 struct LidarScan {
   std::vector<Eigen::Vector3f> points;
+  std::vector<float> shine;   ///< how much light came back, 0 to 1, for each point. May be empty: only the network uses it
 };
 
 /// Read a KITTI Velodyne file: little-endian float32 records of x, y, z, reflectance.
@@ -106,6 +107,9 @@ struct SweepMotion {
   float period_s = 0.1f;                                ///< time for one full turn
   bool clockwise = true;                                ///< seen from above; KITTI's Velodyne is clockwise
 };
+
+/// Where a point would have been measured had the lidar looked everywhere at the instant it faced straight ahead.
+Eigen::Vector3f at_photo_time(const Eigen::Vector3f& point, const SweepMotion& motion);
 
 /// Move every edge point to where it would have been measured had the whole
 /// sweep been taken at the instant the lidar faced straight ahead, which is when

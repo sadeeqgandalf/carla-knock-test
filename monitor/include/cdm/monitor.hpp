@@ -13,6 +13,11 @@
 
 namespace cdm {
 
+/// What the alarm limit is held against: the angle by which the camera seems turned, or how far that moves the dots on
+/// the photo. On KITTI's camera one degree sideways moves the average dot by 16 pixels, one degree of tilt (roll) by
+/// 6.5. What hurts is a dot that lands beside the cyclist it came from, so the second is the better measure.
+enum class Measure { kAngle, kDots };
+
 struct MonitorOptions {
   /// Use every stride-th frame. Frames a tenth of a second apart show almost
   /// the same scene, and it is variety of scenes that makes the estimate
@@ -24,6 +29,7 @@ struct MonitorOptions {
   EstimateOptions search;    ///< how the best nearby calibration is found
 
   double alarm_deg = 0.4;    ///< an estimated error at least this large counts against the calibration
+  Measure measure = Measure::kAngle;   ///< with kDots the limit is alarm_deg at the middle of the photo: 5 pixels on KITTI
   int checks_to_alarm = 2;   ///< consecutive bad checks before the alarm is raised
   int checks_to_clear = 2;   ///< consecutive good checks before it is cleared
 
@@ -58,17 +64,32 @@ struct Check {
   /// nearby calibration to the one in use, with the baseline removed.
   Vec6 error = Vec6::Zero();
   double error_deg = 0.0;        ///< rotation size of `error`
+  double dots_px = 0.0;          ///< how far `error` moves the average dot on the photo, see dots_off_px
   double score_gain = 0.0;       ///< relative score improvement the suggested calibration brings
   Pose suggested;                ///< the calibration the search prefers
   Estimate estimate;             ///< how it got there
   Agreement agreement;           ///< how widely the frames back the best calibration close by over the one in use
-  bool exceeds = false;          ///< error_deg >= alarm_deg and the frames back it, or the calibration is lost
+  bool exceeds = false;          ///< the error is over the limit and the frames back it, or the calibration is lost
   double beats_chance = 0.0;     ///< how clearly the calibration in use beats chance (infinite if the maps cannot tell)
   double upright_beats_chance = 0.0;   ///< the same, counting only upright outlines; to explain a verdict, not to make it
   double level_beats_chance = 0.0;     ///< and only level ones
   bool lost = false;             ///< it does not beat chance
-  bool unsure = false;           ///< error_deg >= alarm_deg, but too few frames back it: the alarm stays as it was
+  bool unsure = false;           ///< the error is over the limit, but too few frames back it: the alarm stays as it was.
+                                 ///< The learned monitor says so when it knows too little to say anything, see give_or_take_px
   Health health = Health::kOk;   ///< state after this check
+};
+
+/// Is this check's error over the limit? Held against the angle or the dots, whichever the options say.
+bool over_limit(const Check& check, const Camera& camera, const MonitorOptions& options);
+
+/// When the light goes on and off: only after several checks in a row that agree.
+struct AlarmState {
+  int bad_streak = 0;
+  int good_streak = 0;
+  Health health = Health::kOk;
+
+  /// Count one more check. An unsure one is no evidence either way.
+  Health update(const Check& check, const MonitorOptions& options);
 };
 
 class DriftMonitor {
@@ -89,7 +110,7 @@ class DriftMonitor {
   /// frames are kept; the alarm state starts again from Ok.
   void set_calibration(const Pose& T_cam_lidar);
 
-  Health health() const { return health_; }
+  Health health() const { return alarm_.health; }
   const Pose& calibration() const { return T_cam_lidar_; }
   const MonitorOptions& options() const { return options_; }
 
@@ -107,9 +128,7 @@ class DriftMonitor {
   std::size_t pushed_ = 0;
   std::size_t sampled_since_check_ = 0;
   std::size_t checks_ = 0;
-  int bad_streak_ = 0;
-  int good_streak_ = 0;
-  Health health_ = Health::kOk;
+  AlarmState alarm_;
 };
 
 /// One estimate on a fixed set of frames, without any state: the building block

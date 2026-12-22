@@ -87,7 +87,7 @@ The final settings on the 27 real drives seen before the second blind test, then
 
 ## Big knocks
 
-Far larger than any the settings were chosen on, on the same 27 real drives. One check each.
+Far larger than any the settings were chosen on, on the same 27 real drives, each in a random direction. One check each.
 
 | knock | flagged, before | flagged, all six fixes | corrected to within 0.3°, before | corrected to within 0.3°, all six fixes |
 |---|---|---|---|---|
@@ -95,6 +95,29 @@ Far larger than any the settings were chosen on, on the same 27 real drives. One
 | 3° | 362 of 366 (99%) | 247 of 264 (94%) | 102 of 366 (28%) | 123 of 264 (47%) |
 | 5° | 365 of 366 (100%) | 256 of 264 (97%) | 67 of 366 (18%) | 85 of 264 (32%) |
 | 10° | 365 of 366 (100%) | 260 of 264 (98%) | 27 of 366 (7%) | 44 of 264 (17%) |
+
+## Knocks straight along one axis
+
+On all 37 real drives seen by now. Random directions had hidden a weak spot: turned straight sideways, up or down, the camera could slip past the six fixes. The last column has two repairs, `--sweep cw --min-travel 1 --place beam --surroundings 15 --wide-gamma 0.9 --min-agreement 4 --look-further always --measure dots`.
+
+|  | before | all six fixes | repaired |
+|---|---|---|---|
+| Nothing is wrong. Drives with a false alarm | 16 of 37 | 2 of 29 | 0 of 29 |
+| Nothing is wrong. Checks that read as knocked | 138 of 561 (25%) | 7 of 435 (2%) | 1 of 435 (0%) |
+| The camera is 2° to the left. Checks that notice | 558 of 561 (99%) | 337 of 435 (77%) | 425 of 435 (98%) |
+| The camera is 2° to the right. Checks that notice | 555 of 561 (99%) | 344 of 435 (79%) | 425 of 435 (98%) |
+| The camera is 2° up. Checks that notice | 548 of 561 (98%) | 297 of 435 (68%) | 411 of 435 (94%) |
+| The camera is 2° down. Checks that notice | 557 of 561 (99%) | 346 of 435 (80%) | 409 of 435 (94%) |
+| The camera is tilted by 2°. Checks that notice | 548 of 561 (98%) | 408 of 435 (94%) | 421 of 435 (97%) |
+
+The second repair: one degree of tilt moves the average dot on KITTI's photo by 6.5 pixels, one degree sideways by 16. The same healthy checks, judged by the angle or by the dots. 0.4° in the middle of the photo are 5 pixels.
+
+| a check counts as bad when the camera reads | healthy checks | drives with a false alarm |
+|---|---|---|
+| turned by 0.4° or more | 7 of 435 (2%) | 2 of 29 |
+| average dot 4 pixels off or more | 1 of 435 (0%) | 0 of 29 |
+| average dot 5 pixels off or more | 1 of 435 (0%) | 0 of 29 |
+| average dot 6 pixels off or more | 1 of 435 (0%) | 0 of 29 |
 
 ## Where the lasers sit
 

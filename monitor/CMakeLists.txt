@@ -12,6 +12,7 @@ endif()
 
 option(CDM_BUILD_TESTS "Build the unit tests" ON)
 option(CDM_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(CDM_NETWORK "Build the learned monitor too. Downloads ONNX Runtime" OFF)
 
 include(FetchContent)
 find_package(Threads REQUIRED)
@@ -44,6 +45,8 @@ add_library(cdm
   src/kitti.cpp
   src/lidar.cpp
   src/monitor.cpp
+  src/network.cpp
+  src/network_onnx.cpp
   src/objective.cpp
   src/overlay.cpp
   src/parallel.cpp
@@ -53,6 +56,17 @@ add_library(cdm
 target_include_directories(cdm PUBLIC include)
 target_link_libraries(cdm PUBLIC Eigen3::Eigen Threads::Threads PRIVATE cdm_stb)
 target_compile_options(cdm PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
+
+if(CDM_NETWORK)
+  FetchContent_Declare(onnxruntime
+    URL https://github.com/microsoft/onnxruntime/releases/download/v1.30.0/onnxruntime-linux-x64-1.30.0.tgz
+    URL_HASH SHA256=a5ed5a3cac51fbb2e90da632ae43d19212faaa20e76484e62bcb7c23ddb3b3fd
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  FetchContent_MakeAvailable(onnxruntime)
+  target_compile_definitions(cdm PUBLIC CDM_NETWORK)
+  target_include_directories(cdm SYSTEM PRIVATE ${onnxruntime_SOURCE_DIR}/include)
+  target_link_libraries(cdm PRIVATE ${onnxruntime_SOURCE_DIR}/lib/libonnxruntime.so)
+endif()
 
 if(CDM_SANITIZE)
   foreach(target cdm cdm_stb)
@@ -84,6 +98,7 @@ if(CDM_BUILD_TESTS)
     tests/test_lidar.cpp
     tests/test_alignment.cpp
     tests/test_monitor.cpp
+    tests/test_network.cpp
     tests/test_io.cpp)
   target_link_libraries(cdm_tests PRIVATE cdm GTest::gtest_main)
   target_compile_options(cdm_tests PRIVATE -Wall -Wextra -Wpedantic -Wshadow)

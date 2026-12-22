@@ -133,3 +133,12 @@ TEST(Camera, PositivePitchOffsetMovesPointsUp) {
   ASSERT_TRUE(px.has_value());
   EXPECT_NEAR(px->y() - 180.0, -700.0 * std::tan(deg2rad(1.0)), 1e-9);
 }
+
+TEST(Camera, ATiltMovesTheDotsFarLessThanATurn) {
+  const Camera kitti = Camera::pinhole(721.5, 721.5, 621.0, 187.5, 1242, 375);
+  const double degree = deg2rad(1.0);
+  EXPECT_NEAR(dots_off_px(kitti, Vec3(degree, 0.0, 0.0)), 12.9, 0.1);   // up or down
+  EXPECT_NEAR(dots_off_px(kitti, Vec3(0.0, degree, 0.0)), 16.0, 0.1);   // sideways: more towards the edges of a wide photo
+  EXPECT_NEAR(dots_off_px(kitti, Vec3(0.0, 0.0, degree)), 6.5, 0.1);    // tilt: nothing in the middle, most at the edges
+  EXPECT_NEAR(dots_off_px(kitti, Vec3::Zero()), 0.0, 1e-9);
+}

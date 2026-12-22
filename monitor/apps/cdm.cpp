@@ -1,11 +1,13 @@
 // cdm: command-line front end for the calibration drift monitor.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -19,7 +21,9 @@
 #include "cdm/experiments.hpp"
 #include "cdm/kitti.hpp"
 #include "cdm/monitor.hpp"
+#include "cdm/network.hpp"
 #include "cdm/overlay.hpp"
+#include "cdm/parallel.hpp"
 #include "cdm/search.hpp"
 #include "cdm/synthetic.hpp"
 
@@ -58,6 +62,20 @@ class Args {
     std::istringstream in(str(key));
     std::string item;
     while (std::getline(in, item, ',')) out.push_back(std::stod(item));
+    return out;
+  }
+
+  /// Several offsets, with a slash between them.
+  std::vector<Vec6> offsets(const std::string& key) const {
+    std::vector<Vec6> out;
+    if (!has(key)) return out;
+    std::istringstream in(str(key));
+    std::string item;
+    while (std::getline(in, item, '/')) {
+      Args one = *this;
+      one.values_[key] = item;
+      out.push_back(one.offset(key));
+    }
     return out;
   }
 
@@ -149,6 +167,15 @@ EdgeMap edge_map(const Args& args) {
   return which == "wide" ? EdgeMap::kWide : EdgeMap::kSharp;
 }
 
+/// --first N --until M: the frames to use, out of the drive's own numbering. Without --until it goes on to the end.
+std::vector<std::size_t> chosen_frames(const Args& args, const KittiDrive& drive, std::size_t stride, double rate_hz) {
+  std::vector<std::size_t> chosen = choose_frames(drive, args.count("first", 0), stride, args.number("min-travel", 0.0), rate_hz);
+  if (const std::size_t until = args.count("until", 0); until > 0) {
+    while (!chosen.empty() && chosen.back() >= until) chosen.pop_back();
+  }
+  return chosen;
+}
+
 struct Loaded {
   KittiCalibration calib;
   KittiDrive drive;
@@ -165,6 +192,11 @@ Loaded load(const Args& args) {
   options.first = args.count("first", 0);
   options.stride = args.count("stride", MonitorOptions{}.frame_stride);
   options.max_frames = args.count("max-frames", 0);
+  if (args.has("until")) {
+    const std::size_t there = chosen_frames(args, loaded.drive, options.stride, 10.0).size();
+    if (there == 0) return loaded;   // the car stood still, or the drive ends before
+    options.max_frames = options.max_frames > 0 ? std::min(options.max_frames, there) : there;
+  }
   options.lidar = lidar_params(args);
   options.image = image_params(args);
   options.sweep = sweep_correction(args);
@@ -256,24 +288,31 @@ MonitorOptions monitor_options(const Args& args) {
   const std::string further = args.str("look-further", "suspicious");
   if (further != "suspicious" && further != "always") throw std::runtime_error("--look-further takes suspicious or always");
   options.always_look_further = further == "always";
+  const std::string measure = args.str("measure", "angle");
+  if (measure != "angle" && measure != "dots") throw std::runtime_error("--measure takes angle or dots");
+  options.measure = measure == "dots" ? Measure::kDots : Measure::kAngle;
   options.search = search_options(args);
   options.baseline = args.offset("baseline");
   return options;
 }
 
+int inject_network(const Args& args, InjectionConfig config);
+
 /// Add a known rotation error to the reference and see whether it is noticed and undone.
 int cmd_inject(const Args& args) {
-  const Loaded data = load(args);
   InjectionConfig config;
   config.window = args.count("window", config.window);
   config.hop = args.count("hop", config.hop);
   config.rotation_deg = args.list("levels", config.rotation_deg);
   config.trials_per_level = static_cast<int>(args.count("trials", 3));
+  config.exactly = args.offsets("exactly");
   config.seed = args.count("seed", 1);
   config.monitor = monitor_options(args);
+  if (args.has("net")) return inject_network(args, config);
   const double test_step = args.number("test-step", 0.25);
   config.test_step = make_offset(test_step, test_step, test_step);
 
+  const Loaded data = load(args);
   const std::vector<InjectionTrial> trials =
       run_injection_trials(data.frames, data.calib.camera, data.calib.T_cam0_velo, config);
 
@@ -346,14 +385,11 @@ int cmd_votes(const Args& args) {
 
 const char* health_name(Health h) { return h == Health::kOk ? "ok" : "drifted"; }
 
-/// Replay a drive through the monitor, optionally knocking the camera part-way through.
-int cmd_monitor(const Args& args) {
-  const std::string drive_dir = args.str("drive");
-  const KittiCalibration calib = load_kitti_calibration(kitti_date_dir(drive_dir));
-  const KittiDrive drive = list_kitti_drive(drive_dir);
-  const LidarEdgeParams lidar = lidar_params(args);
-  const ImageEdgeParams image = image_params(args);
+/// One frame of a replay: its number, and how far the camera has been knocked by then.
+using Step = std::function<std::optional<Check>(std::size_t frame, const std::optional<Vec6>& knocked)>;
 
+/// Replay a drive through a monitor, optionally knocking the camera part-way through, and write one line per check.
+int replay(const Args& args, const KittiDrive& drive, const std::vector<std::size_t>& chosen, const Step& step) {
   // The knock is given either as an explicit offset (--knock rx,ry,rz) or as a
   // size about a random axis (--knock-deg D --seed N).
   const bool knock = args.has("knock") || args.has("knock-deg");
@@ -361,21 +397,14 @@ int cmd_monitor(const Args& args) {
   if (args.has("knock-deg")) {
     Rng rng(args.count("seed", 1));
     motion = Vec6::Zero();
-    motion.head<3>() = deg2rad(args.number("knock-deg", 0.0)) * rng.unit_vector();
+    motion.head<3>() = deg2rad(args.number("knock-deg", 1.0)) * rng.unit_vector();
   }
   const std::size_t knock_frame = args.count("knock-frame", drive.size() / 2);
   const double rate_hz = args.number("rate-hz", 10.0);
-  const std::string frames_dir = args.str("frames-dir", "");
-  if (!frames_dir.empty()) std::filesystem::create_directories(frames_dir);
 
-  MonitorOptions options = monitor_options(args);
-  const std::vector<std::size_t> chosen =
-      choose_frames(drive, 0, options.frame_stride, args.number("min-travel", 0.0), rate_hz);
-  options.frame_stride = 1;   // the frames are already thinned out
-  DriftMonitor monitor(calib.camera, calib.T_cam0_velo, options);
   std::ofstream out = open_csv(args.str("out"));
   out << "check,first_frame,last_frame,time_s,knocked,err_rx,err_ry,err_rz,error_deg,score_gain,exceeds,health,"
-         "agree_t,share_better,unsure,chance_t,lost,chance_upright,chance_level\n"
+         "agree_t,share_better,unsure,chance_t,lost,chance_upright,chance_level,dots_px\n"
       << std::setprecision(6);
 
   long first_alarm_frame = -1;
@@ -384,21 +413,8 @@ int cmd_monitor(const Args& args) {
   std::size_t bad_checks_before_knock = 0;
   double settled_error_deg = 0.0;
   for (const std::size_t i : chosen) {
-    const RgbImage rgb = read_rgb(drive.image_paths[i]);
-    Frame frame = make_frame(rgb, read_velodyne_bin(drive.scan_paths[i]), lidar, image);
-    correct_frame(frame, drive.motion_paths[i], sweep_correction(args));
     const bool knocked = knock && i >= knock_frame;
-    if (knocked) frame = with_sensor_knock(std::move(frame), calib.T_cam0_velo, motion);
-
-    if (!frames_dir.empty()) {
-      OverlayOptions overlay;
-      overlay.draw_all_points = false;
-      std::ostringstream name;
-      name << frames_dir << "/" << std::setw(6) << std::setfill('0') << i << ".png";
-      write_png(name.str(), draw_overlay(rgb, LidarScan{}, frame.lidar, calib.camera, calib.T_cam0_velo, overlay));
-    }
-
-    const std::optional<Check> check = monitor.push(std::move(frame));
+    const std::optional<Check> check = step(i, knocked ? std::optional<Vec6>(motion) : std::nullopt);
     if (!check) continue;
     ++checks;
     if (!knocked) {
@@ -413,7 +429,7 @@ int cmd_monitor(const Args& args) {
     out << ',' << check->error_deg << ',' << check->score_gain << ',' << (check->exceeds ? 1 : 0) << ','
         << health_name(check->health) << ',' << check->agreement.t << ',' << check->agreement.share_better << ','
         << (check->unsure ? 1 : 0) << ',' << check->beats_chance << ',' << (check->lost ? 1 : 0) << ','
-        << check->upright_beats_chance << ',' << check->level_beats_chance << '\n';
+        << check->upright_beats_chance << ',' << check->level_beats_chance << ',' << check->dots_px << '\n';
   }
 
   std::cout << drive.size() << " frames, " << checks << " checks -> " << args.str("out") << "\n";
@@ -435,10 +451,137 @@ int cmd_monitor(const Args& args) {
   // One line for scripts: name, frames, knock size, knock frame (-1 if none),
   // first alarm frame (-1 if none), checks before the knock, how many of those
   // exceeded the threshold, and the last estimate of the run.
-  std::cout << "RESULT," << std::filesystem::path(drive_dir).filename().string() << ',' << drive.size() << ','
+  std::cout << "RESULT," << std::filesystem::path(args.str("drive")).filename().string() << ',' << drive.size() << ','
             << (knock ? rotation_deg(motion) : 0.0) << ',' << (knock ? static_cast<long>(knock_frame) : -1L) << ','
             << first_alarm_frame << ',' << checks_before_knock << ',' << bad_checks_before_knock << ','
             << settled_error_deg << "\n";
+  return 0;
+}
+
+/// The monitor made of rules.
+int cmd_monitor(const Args& args) {
+  const KittiCalibration calib = load_kitti_calibration(kitti_date_dir(args.str("drive")));
+  const KittiDrive drive = list_kitti_drive(args.str("drive"));
+  const LidarEdgeParams lidar = lidar_params(args);
+  const ImageEdgeParams image = image_params(args);
+  const std::string frames_dir = args.str("frames-dir", "");
+  if (!frames_dir.empty()) std::filesystem::create_directories(frames_dir);
+
+  MonitorOptions options = monitor_options(args);
+  const std::vector<std::size_t> chosen = chosen_frames(args, drive, options.frame_stride, args.number("rate-hz", 10.0));
+  options.frame_stride = 1;   // the frames are already thinned out
+  DriftMonitor monitor(calib.camera, calib.T_cam0_velo, options);
+  return replay(args, drive, chosen, [&](std::size_t i, const std::optional<Vec6>& knocked) {
+    const RgbImage rgb = read_rgb(drive.image_paths[i]);
+    Frame frame = make_frame(rgb, read_velodyne_bin(drive.scan_paths[i]), lidar, image);
+    correct_frame(frame, drive.motion_paths[i], sweep_correction(args));
+    if (knocked) frame = with_sensor_knock(std::move(frame), calib.T_cam0_velo, *knocked);
+
+    if (!frames_dir.empty()) {
+      OverlayOptions overlay;
+      overlay.draw_all_points = false;
+      std::ostringstream name;
+      name << frames_dir << "/" << std::setw(6) << std::setfill('0') << i << ".png";
+      write_png(name.str(), draw_overlay(rgb, LidarScan{}, frame.lidar, calib.camera, calib.T_cam0_velo, overlay));
+    }
+    return monitor.push(std::move(frame));
+  });
+}
+
+/// What the network needs of one frame.
+struct Seen {
+  HalfPhoto photo;
+  std::vector<float> dots;
+};
+
+Seen see(const KittiCalibration& calib, const KittiDrive& drive, std::size_t i, SweepCorrection sweep) {
+  std::optional<SweepMotion> motion;
+  if (sweep != SweepCorrection::kOff) {
+    motion = read_kitti_motion(drive.motion_paths[i]);
+    motion->clockwise = sweep == SweepCorrection::kClockwise;
+  }
+  return {halve(read_rgb(drive.image_paths[i]), calib.camera),
+          dots_in_window(read_velodyne_bin(drive.scan_paths[i]), motion, calib.camera, calib.T_cam0_velo, net_window())};
+}
+
+/// The learned monitor on the same replay, with the same file as the result.
+int cmd_network(const Args& args) {
+  const KittiCalibration calib = load_kitti_calibration(kitti_date_dir(args.str("drive")));
+  const KittiDrive drive = list_kitti_drive(args.str("drive"));
+  const TurnNetwork network(args.str("net"), default_threads());
+  MonitorOptions options = monitor_options(args);
+  const std::vector<std::size_t> chosen = chosen_frames(args, drive, options.frame_stride, args.number("rate-hz", 10.0));
+  LearnedMonitor monitor(calib.camera, options);
+
+  std::ofstream photos;
+  if (args.has("photos")) {   // every single answer, before they are added up
+    photos = open_csv(args.str("photos"));
+    photos << "frame,rx,ry,rz,known_xx,known_yy,known_zz,known_xy,known_xz,known_yz\n" << std::setprecision(7);
+  }
+  std::vector<double> prepare_ms, network_ms;
+  const auto ms_since = [](std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+  };
+  const int code = replay(args, drive, chosen, [&](std::size_t i, const std::optional<Vec6>& knocked) {
+    auto start = std::chrono::steady_clock::now();
+    const Seen seen = see(calib, drive, i, sweep_correction(args));
+    prepare_ms.push_back(ms_since(start));
+    start = std::chrono::steady_clock::now();
+    const TurnEstimate answer = network.look(seen.photo, seen.dots, knocked ? offset_pose(*knocked).R : Mat3::Identity());
+    network_ms.push_back(ms_since(start));
+    if (photos.is_open()) {
+      photos << i << ',' << answer.turn_deg.x() << ',' << answer.turn_deg.y() << ',' << answer.turn_deg.z() << ',' << answer.known(0, 0) << ',' << answer.known(1, 1) << ','
+             << answer.known(2, 2) << ',' << answer.known(0, 1) << ',' << answer.known(0, 2) << ',' << answer.known(1, 2) << '\n';
+    }
+    return monitor.push(answer);
+  });
+  for (auto [name, times] : {std::pair{"read and draw", &prepare_ms}, std::pair{"network", &network_ms}}) {
+    if (times->empty()) continue;
+    std::sort(times->begin(), times->end());
+    std::cout << name << ": " << (*times)[times->size() / 2] << " ms, the slowest in a hundred " << (*times)[times->size() * 99 / 100] << " ms\n";
+  }
+  return code;
+}
+
+/// cdm inject for the network: the same windows and the same errors, as knocks of the camera.
+int inject_network(const Args& args, InjectionConfig config) {
+  const KittiCalibration calib = load_kitti_calibration(kitti_date_dir(args.str("drive")));
+  const KittiDrive drive = list_kitti_drive(args.str("drive"));
+  const TurnNetwork network(args.str("net"), default_threads());
+  const std::vector<std::size_t> chosen = chosen_frames(args, drive, config.monitor.frame_stride, 10.0);
+  config.monitor.window = config.window;
+  config.monitor.hop = config.window;
+
+  std::ofstream out = open_csv(args.str("out"));
+  out << "window,first_frame,injected_deg,inj_rx,inj_ry,inj_rz,cor_rx,cor_ry,cor_rz,estimate_deg,res_rx,res_ry,res_rz,residual_deg,exceeds\n"
+      << std::setprecision(8);
+  Rng rng(config.seed);
+  std::map<std::size_t, Seen> seen;   // the frames of the current window
+  std::size_t windows = 0, trials = 0;
+  for (std::size_t first = 0; first + config.window <= chosen.size(); first += config.hop, ++windows) {
+    seen.erase(seen.begin(), seen.lower_bound(chosen[first]));
+    for (std::size_t k = first; k < first + config.window; ++k) {
+      if (seen.count(chosen[k]) == 0) seen.emplace(chosen[k], see(calib, drive, chosen[k], sweep_correction(args)));
+    }
+    for (const auto& [size_deg, error] : injection_errors(config, rng)) {
+      LearnedMonitor monitor(calib.camera, config.monitor);
+      std::optional<Check> check;
+      const Mat3 knocked = offset_pose(error).R.transpose();   // a calibration wrong by E is a camera turned by E's inverse
+      for (std::size_t k = first; k < first + config.window; ++k) {
+        const Seen& one = seen.at(chosen[k]);
+        check = monitor.push(network.look(one.photo, one.dots, knocked));
+      }
+      const Vec6 correction = -check->error;
+      const Vec6 residual = offset_between(calib.T_cam0_velo, apply_offset(apply_offset(calib.T_cam0_velo, error), correction));
+      out << windows << ',' << chosen[first] << ',' << size_deg;
+      for (const Vec6* v : {&error, &correction}) for (int i = 0; i < 3; ++i) out << ',' << rad2deg((*v)(i));
+      out << ',' << rotation_deg(correction);
+      for (int i = 0; i < 3; ++i) out << ',' << rad2deg(residual(i));
+      out << ',' << rotation_deg(residual) << ',' << (check->exceeds ? 1 : 0) << '\n';
+      ++trials;
+    }
+  }
+  std::cout << trials << " trials -> " << args.str("out") << "\n";
   return 0;
 }
 
@@ -528,8 +671,12 @@ void usage() {
       "  cdm monitor --drive DIR --out FILE.csv [--knock rx,ry,rz | --knock-deg D --seed N]\n"
       "              [--knock-frame N] [--alarm 0.4] [--frames-dir DIR]\n"
       "      Replay a KITTI drive through the monitor, optionally moving the camera part-way.\n\n"
-      "  cdm inject  --drive DIR --out FILE.csv [--levels 0,0.5,1] [--trials 3] [--seed 1]\n"
-      "      Add known rotation errors to the reference calibration; record what is estimated.\n\n"
+      "  cdm network --drive DIR --net FILE.onnx --out FILE.csv [the same options as monitor] [--photos FILE.csv]\n"
+      "      The learned monitor on the same replay. --photos keeps every single answer, before they are added up.\n"
+      "      Needs a build with -DCDM_NETWORK=ON.\n\n"
+      "  cdm inject  --drive DIR --out FILE.csv [--levels 0,0.5,1] [--trials 3] [--seed 1] [--exactly 0,2,0/0,0,2]\n"
+      "      Add known rotation errors to the reference calibration, in random directions or exactly these; record what\n"
+      "      is estimated. With --net FILE.onnx the learned monitor gets the same errors.\n\n"
       "  cdm sweep   --drive DIR --out FILE.csv [--rot -2,-1,0,1,2] [--trans -0.2,0,0.2] [--along rx,ry,rz]\n"
       "      Score along each of the six axes, or straight to one other calibration: how sharply each can be seen.\n\n"
       "  cdm votes   --drive DIR --first N --max-frames 25 --out FILE.csv [--knock rx,ry,rz] [--dots FILE.csv]\n"
@@ -540,6 +687,7 @@ void usage() {
       "              [--points all|edges|plain]\n"
       "      Draw the lidar sweep on the camera image.\n\n"
       "Shared options\n"
+      "  --first 0 --until 0                 use only this part of the drive (monitor, inject)\n"
       "  --window 25 --stride 3 --hop 5      frames per window, frame subsampling, frames between windows\n"
       "  --edges both|ring|cross             lidar neighbour pairs used to find depth edges\n"
       "  --smooth 3                          smoothness ratio; 0 keeps every range step\n"
@@ -550,6 +698,8 @@ void usage() {
       "                                      With --surroundings this only improves the correction, never the verdict\n"
       "  --look-further suspicious|always    with both: search further away only once something seems wrong, or at every\n"
       "                                      check. A camera turned straight sideways needs always\n"
+      "  --measure angle|dots                hold --alarm against the angle, or against how far that moves the dots on the\n"
+      "                                      photo: a tilt hardly moves them, a turn sideways moves them all\n"
       "  --surroundings 0                    above 0: an edge counts only for how far it stands out within this many pixels\n"
       "  --brightness linear|log\n"
       "  --min-agreement 0                   ignore an error unless the frames back it this widely (see Agreement); with\n"
@@ -574,6 +724,7 @@ int main(int argc, char** argv) {
     const Args args(argc, argv);
     if (command == "demo") return cmd_demo(args);
     if (command == "monitor") return cmd_monitor(args);
+    if (command == "network") return cmd_network(args);
     if (command == "inject") return cmd_inject(args);
     if (command == "votes") return cmd_votes(args);
     if (command == "lasers") return cmd_lasers(args);

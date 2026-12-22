@@ -20,6 +20,7 @@ Check check_calibration(FrameSpan frames, const Camera& camera, const Pose& T_ca
     check.suggested = apply_offset(T_cam_lidar, estimate.offset);
     check.error = offset_between(check.suggested, T_cam_lidar) - options.baseline;
     check.error_deg = rotation_deg(check.error);
+    check.dots_px = dots_off_px(camera, check.error.head<3>());
     check.score_gain = estimate.start_score > 0.0 ? estimate.end_score / estimate.start_score - 1.0 : 0.0;
   };
 
@@ -29,7 +30,7 @@ Check check_calibration(FrameSpan frames, const Camera& camera, const Pose& T_ca
   check.agreement = agreement(frames, camera, T_cam_lidar, check.suggested);
 
   const bool wary = options.min_agreement > 0.0;
-  const bool large = check.error_deg >= options.alarm_deg;
+  const bool large = over_limit(check, camera, options);
   const bool backed = !wary || check.agreement.t >= options.min_agreement;
   check.lost = wary && check.beats_chance < options.min_agreement;
   check.exceeds = (large && backed) || check.lost;
@@ -37,6 +38,26 @@ Check check_calibration(FrameSpan frames, const Camera& camera, const Pose& T_ca
 
   if (look_later && check.exceeds) settle(look_further(frames, camera, T_cam_lidar, options.search, check.estimate));
   return check;
+}
+
+bool over_limit(const Check& check, const Camera& camera, const MonitorOptions& options) {
+  if (options.measure == Measure::kDots) return check.dots_px >= deg2rad(options.alarm_deg) * camera.focal_px();
+  return check.error_deg >= options.alarm_deg;
+}
+
+Health AlarmState::update(const Check& check, const MonitorOptions& options) {
+  if (check.unsure) {
+    // No evidence either way.
+  } else if (check.exceeds) {
+    ++bad_streak;
+    good_streak = 0;
+    if (bad_streak >= options.checks_to_alarm) health = Health::kDrifted;
+  } else {
+    ++good_streak;
+    bad_streak = 0;
+    if (good_streak >= options.checks_to_clear) health = Health::kOk;
+  }
+  return health;
 }
 
 DriftMonitor::DriftMonitor(const Camera& camera, const Pose& T_cam_lidar, const MonitorOptions& options)
@@ -51,9 +72,7 @@ DriftMonitor::DriftMonitor(const Camera& camera, const Pose& T_cam_lidar, const 
 
 void DriftMonitor::set_calibration(const Pose& T_cam_lidar) {
   T_cam_lidar_ = T_cam_lidar;
-  bad_streak_ = 0;
-  good_streak_ = 0;
-  health_ = Health::kOk;
+  alarm_ = AlarmState{};
 }
 
 void DriftMonitor::skip() {
@@ -83,18 +102,7 @@ std::optional<Check> DriftMonitor::push(Frame frame) {
   check.first_frame = buffer_.front().frame_number;
   check.last_frame = buffer_.back().frame_number;
 
-  if (check.unsure) {
-    // No evidence either way.
-  } else if (check.exceeds) {
-    ++bad_streak_;
-    good_streak_ = 0;
-    if (bad_streak_ >= options_.checks_to_alarm) health_ = Health::kDrifted;
-  } else {
-    ++good_streak_;
-    bad_streak_ = 0;
-    if (good_streak_ >= options_.checks_to_clear) health_ = Health::kOk;
-  }
-  check.health = health_;
+  check.health = alarm_.update(check, options_);
   return check;
 }
 
