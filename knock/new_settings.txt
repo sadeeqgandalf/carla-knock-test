@@ -1,0 +1,1 @@
+--sweep cw --min-travel 1 --place boundary --min-agreement 5.5
