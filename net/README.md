@@ -35,11 +35,24 @@ Three more losses help:
 
 [loss.py](loss.py), and what each of them wants, as [tests](../tests/test_net.py)
 
-With the plain loss, a patch that starts out wrong learns to say "no idea" and stops learning. So each vote is weighted by its own σ, as in [Seitzer et al., 2022](https://arxiv.org/abs/2203.09168).
+### A trick that didn't help
+
+With this loss, a patch that starts out wrong can learn to say "no idea", and then its error hardly pulls any more. Against that, [Seitzer et al., 2022](https://arxiv.org/abs/2203.09168) weigh each vote by its own σ. The reason sounded right, so I built it in. Later I checked: the same practice with it and without it, from two random starts each.
+
+![How far off on new roads during practice, with the trick and without it](../docs/losses.svg)
+
+<!-- begin ablation -->
+| How far off on new roads, after 16,000 steps | first random start | second random start |
+|---|---|---|
+| the loss as it is in the book | 0.30° | 0.33° |
+| each vote weighted by its σ | 0.33° | 0.35° |
+<!-- end ablation -->
+
+Both runs without the trick came out ahead, but not by much. If it changed nothing at all, luck alone would give that order in 1 of 6 cases, so this doesn't prove that it hurts. But a trick has to earn its place, and this one hasn't. The network in the blind test still has it inside, because it was frozen before I knew. The next one won't.
 
 ## The first one cheated
 
-It did well in every test I had. Then I showed it a black photo, and it still knew almost half of the turn.
+It did well in every test I had. Then I showed it a black photo, and it still read almost half of every turn up or down.
 
 ![What two networks read off a black photo](../docs/cheat.svg)
 
@@ -48,14 +61,19 @@ I had turned the dots in practice instead of the photo. The label is the same ei
 With a clean lens it still worked, which is why no test had caught it. But in a real car the rings always look level. So with mud on the lens it said "all is well", and was sure of it. A warning light must never do that.
 
 <!-- begin cheat -->
-| What it gets to see | 1. the dots turned | 2. the photo turned | 3. and practice like the job |
-|---|---|---|---|
-| Everything | reads 99% of the turn, says ±0.1° | reads 100% of the turn, says ±0.1° | reads 100% of the turn, says ±0.1° |
-| A black photo | reads 45% of the turn, says ±0.8° | reads 0% of the turn, says ±7.4° | reads 0% of the turn, says ±9.4° |
-| The photo of another road | reads 90% of the turn, says ±0.3° | reads 1% of the turn, says ±7.4° | reads 1% of the turn, says ±9.4° |
+| What it gets to see | What was turned | 1. the dots turned | 2. the photo turned | 3. and practice like the job |
+|---|---|---|---|---|
+| Everything | the photo, as in a car | 0.2° off, says ±0.2° | 0.3° off, says ±0.4° | 0.3° off, says ±0.3° |
+| A black photo | the dots | 1.6° off, says ±2.5° | 2.5° off, says ±22° | 2.5° off, says ±28° |
+| The photo of another road | the dots | 2.6° off, says ±1.0° | 2.4° off, says ±22° | 2.3° off, says ±28° |
+| The photo of another road | that photo | 2.8° off, says ±1.1° | 2.4° off, says ±22° | 2.3° off, says ±28° |
+| No dots | the photo | 5.3° off, says ±1.2° | 2.5° off, says ±22° | 2.5° off, says ±27° |
+| Nothing, and says 0° every time |  | 2.2° off | 2.2° off | 2.2° off |
 <!-- end cheat -->
 
-The honest network was a little less accurate at first. I kept it all the same, because it says so when it can't see, and trained it further. [cheat.py](cheat.py)
+With a black photo, the first network knew a part of what nobody can know. Worse, it was sure of itself where it was lost: look at the row without dots. The other two are lost as well, but they say so. The second was a little less accurate than the first. I kept it all the same, and trained it further. [cheat.py](cheat.py)
+
+The test has to be fair, too. My first version turned the photo of the new networks and then made it black. The turn wasn't in that picture any more, so even the first network would have passed. Now all of them get the same traps.
 
 ## The exam
 

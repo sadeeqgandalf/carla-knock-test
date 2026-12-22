@@ -229,7 +229,8 @@ button:disabled { opacity: .45; cursor: default; }
 .caught .axis, .versus .axis { stroke: var(--line); }
 .caught .knew { stroke: var(--soft); stroke-width: 2; stroke-dasharray: 6 6; }
 .caught circle { opacity: .7; }
-.caught circle.first { fill: var(--turn); } .caught circle.now { fill: var(--speed); }
+.caught polygon { opacity: .16; }
+.caught .first { fill: var(--turn); } .caught .now { fill: var(--speed); }
 .caught figcaption { font-size: 18px; } .caught figcaption b { color: var(--text); }
 .versus .who { font-size: 18px; font-weight: 600; }
 .versus .range { stroke-width: 6; stroke-linecap: round; opacity: .45; }

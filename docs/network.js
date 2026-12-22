@@ -8,13 +8,14 @@ const results = await fetch("data/results.json").then((r) => r.json());
 if (results.network) {
   const { black, cheat, runs } = results.network;
   for (const [id, run] of [["first", runs[0]], ["now", runs.at(-1)]]) {
-    const { reads, says } = cheat[run]["black photo"], share = Math.abs(reads["up or down"]).toFixed(0);
-    $(`black-${id}-says`).innerHTML = id === "first" ? `It reads <b>${share}% of the turn</b> off a black photo, and says give or take ${says.toFixed(1)}°.` : `It reads <b>${share}%</b>, and says give or take ${says.toFixed(0)}°. That is a network's way of saying “no idea”.`;
+    const { reads, says } = cheat[run]["black photo, dots turned"], share = reads["up or down"], sure = says < 2;
+    $(`black-${id}-says`).innerHTML = (share < -2 ? `It goes <b>${-share.toFixed(0)}% the wrong way</b>` : `It reads <b>${share.toFixed(0)}% of the turn</b> off a black photo`) + `, and says give or take ${says.toFixed(sure ? 1 : 0)}°, the band. ` + (sure ? "It's fairly sure of that." : "That is a network's way of saying “no idea”.");
     chart($(`black-${id}`), 340, (W, H, narrow) => {
-      const x = (v) => 58 + ((v + 3.6) / 7.2) * (W - 70), y = (v) => 10 + ((3.6 - v) / 7.2) * (H - 62), way = (v) => (v ? `${Math.abs(v)}° ${v > 0 ? "up" : "down"}` : "0°");
-      $(`black-${id}`).innerHTML = [-3, 0, 3].map((v) => `<line class="axis" x1="58" x2="${W - 12}" y1="${y(v)}" y2="${y(v)}"/><text x="50" y="${y(v) + 5}" text-anchor="end">${v ? `${Math.abs(v)}°` : "0°"}</text><text x="${x(v)}" y="${H - 28}" text-anchor="middle">${way(v)}</text>`).join("") +
+      const x = (v) => 58 + ((v + 3.6) / 7.2) * (W - 70), y = (v) => 10 + ((3.6 - Math.max(-3.6, Math.min(3.6, v))) / 7.2) * (H - 62), steps = Array.from({ length: 73 }, (_, k) => (k - 36) / 10), way = (v) => (v ? `${Math.abs(v)}° ${v > 0 ? "up" : "down"}` : "0°");
+      const band = [[1, steps], [-1, steps.toReversed()]].flatMap(([side, line]) => line.map((v) => `${x(v).toFixed(1)},${y((share / 100) * v + side * says).toFixed(1)}`)).join(" ");
+      $(`black-${id}`).innerHTML = `<polygon class="${id}" points="${band}"/>` + [-3, 0, 3].map((v) => `<line class="axis" x1="58" x2="${W - 12}" y1="${y(v)}" y2="${y(v)}"/><text x="50" y="${y(v) + 5}" text-anchor="end">${v ? `${Math.abs(v)}°` : "0°"}</text><text x="${x(v)}" y="${H - 28}" text-anchor="middle">${way(v)}</text>`).join("") +
         `<line class="knew" x1="${x(-3.4)}" y1="${y(-3.4)}" x2="${x(3.4)}" y2="${y(3.4)}"/><text x="${x(2.2) - 12}" y="${y(2.2)}" text-anchor="end">if it knew</text>` +
-        black[run].map(([t, s]) => `<circle class="${id}" cx="${x(t).toFixed(1)}" cy="${y(Math.max(-3.5, Math.min(3.5, s))).toFixed(1)}" r="2.6"/>`).join("") + `<text x="${(46 + W) / 2}" y="${H - 6}" text-anchor="middle">${narrow ? "the true turn" : "how far the camera is really turned"}</text>`;
+        black[run].map(([t, s]) => `<circle class="${id}" cx="${x(t).toFixed(1)}" cy="${y(Math.max(-3.5, Math.min(3.5, s))).toFixed(1)}" r="2.6"/>`).join("") + `<text x="${(46 + W) / 2}" y="${H - 6}" text-anchor="middle">${narrow ? "the true turn" : "how far the dots were really turned"}</text>`;
     });
   }
 }

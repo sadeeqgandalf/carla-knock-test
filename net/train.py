@@ -113,7 +113,7 @@ if __name__ == "__main__":
     a.add_argument("--batch", type=int, default=16)
     a.add_argument("--rate", type=float, default=2e-3)
     a.add_argument("--start", type=Path, help="go on from these weights instead of from random ones")
-    a.add_argument("--plain", action="store_true", help="the loss exactly as in the book, without patience")
+    a.add_argument("--plain", action="store_true", help="the loss exactly as in the book, without patience. It did a little better, see net/README.md")
     a.add_argument("--turn", choices=["photo", "dots"], default="photo", help="what gets turned in practice. In a car it is the photo")
     a.add_argument("--view", type=float, nargs=3, default=(3.0, 8.0, 3.0), help="how far the whole view turns at random, in degrees")
     a.add_argument("--strangers", type=int, default=2, help="so many of every batch get the photo of another road")

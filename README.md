@@ -10,7 +10,7 @@ A small neural network looks at the photo and at the laser's dots, and says how 
 
 *Left: the camera got turned by 2°, and the laser's dots hang beside the two cyclists. Right: the network says how far it turned, and the dots fit again. Below: how it knows. [Step by step](net/README.md)*
 
-**The network with the best scores was cheating.** It did well in every test I had. Then I showed it a black photo, and it still knew almost half of the answer. [How I caught it, and what I changed](net/README.md#the-first-one-cheated)
+**The network with the best scores was cheating.** It did well in every test I had. Then I showed it a black photo, and it still read almost half of every turn up or down. [How I caught it, and what I changed](net/README.md#the-first-one-cheated)
 
 **Try it:** run `./page.sh`, turn the camera yourself, and watch what the network makes of it, live in your browser.
 

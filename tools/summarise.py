@@ -742,7 +742,7 @@ def slope(x, y):
     return sum((p - a) * (q - b) for p, q in zip(x, y)) / sum((p - a) ** 2 for p in x)
 
 
-def words(path, but=("knock", "road", "frame", "shown")):
+def words(path, but=("knock", "road", "frame", "shown", "turned")):
     return [{k: (v if k in but else float(v)) for k, v in r.items()} for r in csv.DictReader(open(path))]
 
 
@@ -755,12 +755,13 @@ def learned():
     out = {"runs": runs, "exam": {r: {k: [count(q := [x for x in exams[r] if x["knock"] == k], lambda x: x["bad"] > 0), len(q)] for k in dict.fromkeys(x["knock"] for x in exams[r])} for r in runs}, "cheat": {}}
     for r in runs:
         out["cheat"][r] = {}
-        for shown in dict.fromkeys(x["shown"] for x in cheats[r]):
-            q = [x for x in cheats[r] if x["shown"] == shown]
-            out["cheat"][r][shown] = {"reads": {name: 100 * slope([x[f"true_{a}"] for x in q], [x[f"says_{a}"] for x in q]) for name, a in (("up or down", "rx"), ("sideways", "ry"), ("tilt", "rz"))},
+        for shown, turned in dict.fromkeys((x["shown"], x["turned"]) for x in cheats[r]):
+            q = [x for x in cheats[r] if (x["shown"], x["turned"]) == (shown, turned)]
+            out["cheat"][r][f"{shown}, {turned} turned"] = {"reads": {name: 100 * slope([x[f"true_{a}"] for x in q], [x[f"says_{a}"] for x in q]) for name, a in (("up or down", "rx"), ("sideways", "ry"), ("tilt", "rz"))},
                                       "off": median(math.dist([x[f"true_{a}"] for a in ("rx", "ry", "rz")], [x[f"says_{a}"] for a in ("rx", "ry", "rz")]) for x in q),
-                                      "says": median(x["give_or_take_rx"] for x in q)}
-    out["black"] = {r: [[round(-x["true_rx"], 2), round(-x["says_rx"], 2)] for x in cheats[r] if x["shown"] == "black photo"] for r in dict.fromkeys((runs[0], runs[-1]))}   # up is up
+                                      "says": median(x["give_or_take_rx"] for x in q), "says_all": median(math.hypot(*(x[f"give_or_take_{a}"] for a in ("rx", "ry", "rz"))) for x in q)}
+    out["always_zero"] = median(math.hypot(*(x[f"true_{a}"] for a in ("rx", "ry", "rz"))) for x in cheats[runs[0]])
+    out["black"] = {r: [[round(-x["true_rx"], 2), round(-x["says_rx"], 2)] for x in cheats[r] if x["shown"] == "black photo"] for r in dict.fromkeys((runs[0], runs[-1]))}   # up is up. The dots were turned, for both
     tables, name = {}, lambda k: "Nothing is wrong" if k == "nothing wrong" else f"Turned {k.split()[0]}° to the {k.split()[1]}" if k.split()[1] in ("left", "right") else f"Tilted by {k.split()[0]}°" if k.split()[1] == "tilt" else f"Turned {k.split()[0]}° {k.split()[1]}"
     order = ["nothing wrong", *(f"{deg} {way}" for deg in ("0.5", "1", "2") for way in ("left", "right", "up", "down", "tilt"))]
     alone = [x["road"] for x in exams[runs[0]] if x["knock"] == "nothing wrong"]
@@ -770,8 +771,11 @@ def learned():
         kinds = list(p["7 bits"])
         tables["processors"] = table(["Away from PyTorch's answer, at most, in seven knocks", *kinds], [[name, *(f"{'**' * (not o[k]['passes'])}{o[k]['most_deg']:.2f}°, its give or take by {100 * o[k]['width_off']:.0f}%{'**' * (not o[k]['passes'])}" for k in kinds)] for name, o in (("weights in 8 bits", p["8 bits"]), ("weights in 7 bits", p["7 bits"]))])
     tables["exam"] = table(["Checks that say “knocked”", *(RUNS[r] for r in runs)], [[name(k), *(of(*out["exam"][r][k]) for r in runs)] for k in order if k in out["exam"][runs[0]]])
-    tell = lambda c: f"reads {abs(c['reads']['up or down']):.0f}% of the turn, says ±{c['says']:.1f}°"
-    tables["cheat"] = table(["What it gets to see", *(RUNS[r] for r in runs)], [[f"{label}", *(tell(out["cheat"][r][k]) for r in runs)] for label, k in (("Everything", "everything"), ("A black photo", "black photo"), ("The photo of another road", "wrong photo")) if k in out["cheat"][runs[0]]])
+    small = lambda x: f"{x:.0f}" if x >= 9.95 else f"{x:.1f}"
+    tell = lambda c: f"{small(c['off'])}° off, says ±{small(c['says_all'])}°"
+    seen = (("Everything", "the photo, as in a car", "everything, photo turned"), ("A black photo", "the dots", "black photo, dots turned"), ("The photo of another road", "the dots", "wrong photo, dots turned"),
+            ("The photo of another road", "that photo", "wrong photo, photo turned"), ("No dots", "the photo", "no dots, photo turned"))
+    tables["cheat"] = table(["What it gets to see", "What was turned", *(RUNS[r] for r in runs)], [[label, turned, *(tell(out["cheat"][r][k]) for r in runs)] for label, turned, k in seen] + [["Nothing, and says 0° every time", "", *[f"{small(out['always_zero'])}° off"] * len(runs)]])
     if (folder / "widths.json").exists():
         out["widths"] = w = json.loads((folder / "widths.json").read_text())
         some = lambda name: [f"{100 * w[name][k]:.0f}" for k in (1, 3)]
@@ -788,34 +792,54 @@ def learned():
 
 
 def ablation():
-    """The same practice with the loss as it is in the book and with a weight in it, from the same random starts, after the same number of steps."""
-    logs = {name: [json.loads(f.read_text())["steps"] for f in (RESULTS / f"net/practice_{r}.json" for r in runs) if f.exists()]
-            for name, runs in (("the loss as it is in the book", ("plain", "plain_2")), ("each vote weighted by its σ", ("second", "patient_2")))}
-    starts = min(map(len, logs.values()))
-    if not starts:
-        return None, ""
-    steps = min(q[-1]["step"] for v in logs.values() for q in v) // 1000 * 1000
+    """The same practice with the loss as it is in the book and with a weight in it, from the same random starts. A table, and docs/losses.svg."""
+    logs = {name: [json.loads((RESULTS / f"net/practice_{r}.json").read_text())["steps"] for r in runs] for name, runs in (("the loss as it is in the book", ("plain", "plain_2")), ("each vote weighted by its σ", ("second", "patient_2")))}
+    steps = min(q[-1]["step"] for v in logs.values() for q in v) // 1000 * 1000                     # the clock ends a run, so compare them after the same number of steps
     at = lambda q: min(q, key=lambda x: abs(x["step"] - steps))["off"]
-    return {"steps": steps, **{k: [round(at(q), 3) for q in v[:starts]] for k, v in logs.items()}}, table([f"How far off on new roads, after {steps:,} steps", *("first random start", "second random start")[:starts]], [[k, *(f"{at(q):.2f}°" for q in v[:starts])] for k, v in logs.items()])
-
-
-def caught(cheats=("first", "third")):
-    """What two networks read off a black photo, as one SVG."""
-    if not all((RESULTS / f"net/cheat_{r}.csv").exists() for r in cheats):
-        return
     text = lambda x, y, words, extra="": f'<text x="{x:.0f}" y="{y:.0f}" {extra}>{words}</text>'
-    out, wide, high, look = [], 460, 300, (("The first network", "#ff8a5c"), ("The one we use", "#5cc8ff"))
-    for i, (r, (title, colour)) in enumerate(zip(cheats, look)):
-        q = [(-x["true_rx"], -x["says_rx"]) for x in words(RESULTS / f"net/cheat_{r}.csv") if x["shown"] == "black photo"]     # up is up
-        left, top = 80 + i * 590, 100
-        x, y = lambda v: left + (v + 3.6) / 7.2 * wide, lambda v: top + (3.6 - v) / 7.2 * high
-        out += [text(left, 40, title, 'font-size="24" font-weight="600" fill="#f3f1ec"'), text(left, 68, f"reads {abs(100 * slope(*zip(*q))):.0f}% of the turn off a black photo", f'fill="{colour}"')]
+    left, right, top, foot, end, low, high = 70, 850, 86, 380, 17500, 0.25, 0.75
+    X, Y = lambda v: left + v / end * (right - left), lambda v: top + (high - max(low, min(high, v))) / (high - low) * (foot - top)
+    out = [text(left, 40, "Off on roads it never practised on", 'font-size="22" font-weight="600" fill="#f3f1ec"')]
+    for v in (0.3, 0.4, 0.5, 0.6, 0.7):
+        out += [f'<line x1="{left}" x2="{right}" y1="{Y(v):.0f}" y2="{Y(v):.0f}" stroke="#2f3537"/>', text(left - 10, Y(v) + 5, f"{v:.1f}°", 'text-anchor="end" fill="#a9aeae"')]
+    out += [text(X(v), foot + 26, f"{v:,}", f'text-anchor="{"middle" if v else "start"}" fill="#a9aeae"') for v in (0, 5000, 10000, 15000)] + [text((left + right) / 2, foot + 50, "steps of practice", 'text-anchor="middle" fill="#a9aeae"')]
+    ends = []
+    for (name, runs), colour, short in zip(logs.items(), ("#7fd6a4", "#ff8a5c"), ("the book's loss", "with the trick")):
+        for k, q in enumerate(runs):
+            points = " ".join(f"{X(x['step']):.1f},{Y(x['off']):.1f}" for x in q if x["off"] <= high)
+            out.append(f'<polyline points="{points}" fill="none" stroke="{colour}" stroke-width="3" stroke-linejoin="round"{"" if k == 0 else ' stroke-dasharray="9 6"'}/>')
+            ends.append([Y(q[-1]["off"]), X(q[-1]["step"]), f"{short}, {('first', 'second')[k]} start: {q[-1]['off']:.2f}°", colour])
+    ends.sort()
+    for i in range(1, len(ends)):
+        ends[i][0] = max(ends[i][0], ends[i - 1][0] + 23)                                           # labels must not lie on each other
+    out += [text(right + 12, y + 5, words, f'fill="{colour}"') for y, _, words, colour in ends]
+    (ROOT / "docs/losses.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 450" font-family="Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f3f1ec"><rect width="1160" height="450" rx="12" fill="#0f1112"/>' + "".join(out) + "</svg>\n")
+    return {"steps": steps, **{k: [round(at(q), 3) for q in v] for k, v in logs.items()}}, table([f"How far off on new roads, after {steps:,} steps", "first random start", "second random start"], [[k, *(f"{at(q):.2f}°" for q in v)] for k, v in logs.items()])
+
+
+def reading(c):
+    """How much of a turn up or down it read, in words. A minus sign means that it went the other way."""
+    x = c["reads"]["up or down"]
+    return f"{abs(x):.0f}% of the turn" + (", the wrong way" if x < -2 else "")
+
+
+def caught(net):
+    """What two networks read off a black photo, and how sure they are of it, as one SVG. Both get the same trap: the dots turned along."""
+    text = lambda x, y, words, extra="": f'<text x="{x:.0f}" y="{y:.0f}" {extra}>{words}</text>'
+    out, wide, high = [], 460, 300
+    for i, (run, title, colour) in enumerate(((net["runs"][0], "The first network", "#ff8a5c"), (net["runs"][-1], "The one we use", "#5cc8ff"))):
+        q, c = net["black"][run], net["cheat"][run]["black photo, dots turned"]
+        left, top, share = 80 + i * 590, 100, c["reads"]["up or down"] / 100
+        x, y = lambda v: left + (v + 3.6) / 7.2 * wide, lambda v: top + (3.6 - max(-3.6, min(3.6, v))) / 7.2 * high
+        out += [text(left, 40, title, 'font-size="24" font-weight="600" fill="#f3f1ec"'), text(left, 68, f"reads {reading(c)}, and says give or take {c['says']:.{int(c['says'] < 2)}f}°", f'fill="{colour}"')]
+        steps = [v / 10 for v in range(-36, 37)]
+        out.append('<polygon points="' + " ".join(f"{x(v):.0f},{y(share * v + way * c['says']):.0f}" for way, line in ((1, steps), (-1, steps[::-1])) for v in line) + f'" fill="{colour}" opacity=".16"/>')
         for v in (-3, 0, 3):
             word = lambda v: f"{abs(v)}° {'up' if v > 0 else 'down'}" if v else "0°"
             out += [f'<line x1="{left}" x2="{left + wide}" y1="{y(v):.0f}" y2="{y(v):.0f}" stroke="#2f3537"/>', text(left - 10, y(v) + 5, word(v), 'text-anchor="end" fill="#a9aeae"'), text(x(v), top + high + 26, word(v), 'text-anchor="middle" fill="#a9aeae"')]
         out += [f'<line x1="{x(-3.4):.0f}" y1="{y(-3.4):.0f}" x2="{x(3.4):.0f}" y2="{y(3.4):.0f}" stroke="#a9aeae" stroke-width="2" stroke-dasharray="6 6"/>', text(x(2.2) - 12, y(2.2), "if it knew", 'text-anchor="end" fill="#a9aeae"')]
         out += [f'<circle cx="{x(true):.1f}" cy="{y(max(-3.5, min(3.5, says))):.1f}" r="2.6" fill="{colour}" opacity=".7"/>' for true, says in q]
-        out.append(text(left + wide / 2, top + high + 52, "how far the camera is really turned", 'text-anchor="middle" fill="#a9aeae"'))
+        out.append(text(left + wide / 2, top + high + 52, "how far the dots were really turned", 'text-anchor="middle" fill="#a9aeae"'))
     (ROOT / "docs/cheat.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 470" font-family="Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f3f1ec"><rect width="1160" height="470" rx="12" fill="#0f1112"/>' + "".join(out) + "</svg>\n")
 
 
@@ -891,14 +915,14 @@ def main():
     names = {"main": "", "straight": "### Turned straight along one axis, by 2°\n", "patience": "### How many bad checks in a row before the light goes on\n", "inside": "### Is the network's give or take true?\n", "together": "", "lean": "### Do both lean the same way on the same day?\n", "each": "### Drive by drive\n"}
     ranges = "The numbers in brackets are the 95% range: the wider one of what comes out when whole drives are drawn at random again and again, and of the exact range for that few separate tries. A check counts as a second and a half on watch."
     if net:
-        caught()
+        caught(net)
         best, log = net["runs"][-1], [json.loads((RESULTS / f"net/practice_{r}.json").read_text()) for r in net["runs"]]
         facts = f"{log[-1]['weights'] / 1e6:.1f} million weights, {sum(o['minutes'] for o in log[1:]):.0f} minutes of practice on a laptop's graphics chip, {log[-1]['photos']:,} photos, and nobody labelled one of them."
         if "time" in net:
             spent = net["time"]["int8"]
             facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
         fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "lean": leaning(rehearsed, last), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
-                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "clear": f"even {rehearsed['together']['stretch']} times as wide, the margin of a whole check was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5", "tilt": f"{net['cheat'][best]['everything']['reads']['tilt']:.0f}% of it"})
+                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "ablation": ablation()[1], "clear": f"even {rehearsed['together']['stretch']} times as wide, the margin of a whole check was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
     if last:
         text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x)]
     if rehearsed:

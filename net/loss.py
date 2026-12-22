@@ -53,6 +53,9 @@ def patient_bell_curve_loss(error, log_var, patience=0.5):
     With the plain loss, a patch that starts out wrong soon learns to say "I don't know". Its error is then divided by
     a large variance, hardly pulls any more, and it never learns to look. (Seitzer et al., 2022, "On the pitfalls of
     heteroscedastic uncertainty estimation".) The best answer stays the same; only the way there changes.
+
+    It didn't help here. After 16,000 steps the plain loss was 0.30 and 0.33 degrees off on new roads, this one 0.33 and
+    0.35 (two random starts each, net/README.md). Networks 1 to 3 have it inside. The next one won't: train.py --plain.
     """
     return bell_curve_loss(error, log_var) * torch.exp(log_var.detach() * patience)
 
