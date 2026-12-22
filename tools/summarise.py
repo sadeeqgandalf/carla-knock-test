@@ -919,6 +919,8 @@ def main():
     rehearsed, rehearsed_tables = third(REHEARSAL)
     last, last_tables = third({**THIRD, "stretch": rehearsed["together"]["stretch"]})   # found on roads seen before, tried on new ones
     net, net_tables = learned()
+    if net:
+        net["worth"], worth_table = worth()
     (ROOT / "docs/data/results.json").write_text(json.dumps({"speed": speed, "places": place_count, "walls": wall, "agreement": vote, "knocks": knock, "blind": first, "blind2": second, "rehearsal": rehearsed, "blind3": last, "network": net, "big": large, "straight": along,
                                                                "lasers": away and {"drives": away["all"]["drives"], "without": away["no lasers"], "with": away["all"]}}))
 
@@ -934,7 +936,7 @@ def main():
             spent = net["time"]["int8"]
             facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
         fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "lean": leaning(rehearsed, last), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
-                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "ablation": ablation()[1], "worth": worth()[1], "clear": f"even {rehearsed['together']['stretch']} times as wide, the margin of a whole check was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
+                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "ablation": ablation()[1], "worth": worth_table, "clear": f"even {rehearsed['together']['stretch']} times as wide, the margin of a whole check was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
     if last:
         text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x)]
     if rehearsed:
