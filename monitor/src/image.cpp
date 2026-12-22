@@ -164,6 +164,7 @@ EdgeMapPair camera_edge_map_pair(const RgbImage& rgb, const ImageEdgeParams& par
     maps.vertical = spread_edges(first, params.alpha, gamma);
     if (params.directional) maps.horizontal = spread_edges(second, params.alpha, gamma);
     if (surroundings_px > 0) {
+      maps.fair = true;
       double total = 0.0;
       for (FloatImage* map : {&maps.vertical, &maps.horizontal}) {
         for (const float v : map->data) total += static_cast<double>(v);

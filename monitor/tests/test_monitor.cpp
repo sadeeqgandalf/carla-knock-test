@@ -227,6 +227,27 @@ TEST_F(MonitorTest, AKnockTooLargeToUndoStillRaisesTheAlarm) {
   EXPECT_EQ(monitor.health(), Health::kDrifted);
 }
 
+TEST_F(MonitorTest, ADeadCameraIsNotAHealthyOne) {
+  ImageEdgeParams fair;
+  fair.surroundings_px = 10;
+  MonitorOptions options = small_options();
+  options.min_agreement = 4.0;
+  options.search.use_wide = false;
+  DriftMonitor monitor(rig().camera, rig().T_cam_lidar, options);
+  std::optional<Check> last;
+  for (std::size_t i = 0; i < 40; ++i) {
+    SyntheticFrame s = synthetic_frame(rig(), 1 + i % 12);
+    if (i >= 12) std::fill(s.image.data.begin(), s.image.data.end(), std::uint8_t{0});   // the scans go on, the photos turn black
+    if (const std::optional<Check> check = monitor.push(make_frame(s.image, s.scan, {}, fair))) {
+      last = check;
+      if (i < 12) { EXPECT_EQ(check->health, Health::kOk); }
+    }
+  }
+  ASSERT_TRUE(last);
+  EXPECT_TRUE(last->lost) << "nothing fits, so nothing speaks for this calibration";
+  EXPECT_EQ(monitor.health(), Health::kDrifted);
+}
+
 TEST_F(MonitorTest, LooksFurtherOnlyOnceSomethingIsWrong) {
   ImageEdgeParams fair;
   fair.surroundings_px = 10;

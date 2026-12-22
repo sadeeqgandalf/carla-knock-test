@@ -63,7 +63,7 @@ TurnEstimate add_up_votes(const std::vector<float>& slide, const std::vector<flo
 TurnEstimate combine(const std::deque<TurnEstimate>& answers);
 
 /// How far off the average dot could be by the answer's own account, in pixels: one standard deviation. With mud on the
-/// lens the network answers "not turned, give or take 8 degrees", and that must not pass for "all is well".
+/// lens the network answers "not turned, give or take many degrees", and that must not pass for "all is well".
 double give_or_take_px(const TurnEstimate& answer, const Camera& camera);
 
 /// The network itself, in ONNX Runtime. Only there if the library was built with CDM_NETWORK.

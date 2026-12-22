@@ -212,10 +212,11 @@ double beats_chance(FrameSpan frames, const Camera& camera, const Pose& T_cam_li
         if (lidar.kinds[static_cast<std::size_t>(k)] & wanted) weight += static_cast<double>(lidar.weights(k));
       }
     }
+    if (!frames[i].edges.fair || weight <= 0.0) continue;
     const double scale = static_cast<double>(frames[i].edges.level) * weight;
-    if (scale > 0.0) {
-      shares.push_back(alignment(FrameSpan(&frames[i], 1), camera, T_cam_lidar, EdgeMap::kSharp, 1, outlines).score / scale);
-    }
+    // Without a single edge in the photo, from a dead camera say, the points earn nothing. That is no better than
+    // chance and must not pass for health.
+    shares.push_back(scale > 0.0 ? alignment(FrameSpan(&frames[i], 1), camera, T_cam_lidar, EdgeMap::kSharp, 1, outlines).score / scale : 0.0);
   }
   return shares.size() < 2 ? std::numeric_limits<double>::infinity() : mean_over_error(shares);
 }

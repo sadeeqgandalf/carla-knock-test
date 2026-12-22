@@ -31,7 +31,7 @@ Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_li
     const FloatImage& vertical = maps.for_ring_steps();
     const FloatImage& horizontal = maps.for_cross_steps();
     const bool one_map = &vertical == &horizontal;
-    const bool fair = maps.level > 0.f;   // surroundings subtracted: rewards go both ways and average out to nothing
+    const bool fair = maps.fair;   // surroundings subtracted: rewards go both ways and average out to nothing
     if (vertical.width < 2 || vertical.height < 2) continue;
     const float max_x = static_cast<float>(vertical.width - 1);
     const float max_y = static_cast<float>(vertical.height - 1);

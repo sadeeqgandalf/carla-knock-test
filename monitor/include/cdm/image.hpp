@@ -116,8 +116,10 @@ struct CameraEdgeMaps {
   FloatImage vertical;
   /// Edges where brightness changes top to bottom. Empty means "use `vertical`".
   FloatImage horizontal;
-  /// The maps' average before their surroundings were subtracted, or zero if they were not. A score made
-  /// of such maps can be near zero, and this says how large it could have been.
+  /// The surroundings were subtracted, so rewards go both ways and chance earns nothing on average.
+  bool fair = false;
+  /// The maps' average before that, or zero if it was not done. A score made of fair maps can be near zero,
+  /// and this says how large it could have been. Fair and zero: the photo shows no edge at all.
   float level = 0.f;
 
   const FloatImage& for_ring_steps() const { return vertical; }
