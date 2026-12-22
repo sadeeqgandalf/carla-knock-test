@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One photo on its way through the network, as a picture for the README: docs/network.jpg.
 
-    python net/picture.py --drive ~/datasets/kitti_fresh2/2011_09_26/2011_09_26_drive_0106_sync --photo 28 --roads ~/datasets/knock_net --net RUN/honest.pt --out docs/network.jpg
+    python net/picture.py --drive ~/datasets/kitti_fresh2/2011_09_26/2011_09_26_drive_0106_sync --photo 28 --roads ~/datasets/knock_net --net RUN/honest.pt --out docs/network.jpg --card docs/preview.jpg
 
 The camera is turned 2 degrees to the right, so the photo has moved to the left under the dots. The road is one of the
 ten the network never practised on.
@@ -43,10 +43,10 @@ def colours(eyes, others):
     return out
 
 
-def close_up(photo, K, points, knock, believed, size):
+def close_up(photo, K, points, knock, believed, size, part=CLOSE):
     """The part of the photo with the cyclists as the turned camera takes it, and the dots where the car draws them if it
     believes the camera to be turned by `believed`. What stands on the road is warm when near; the road itself is faint."""
-    x0, y0, w, h = CLOSE
+    x0, y0, w, h = part
     wide, high = size
     y, x = torch.meshgrid((torch.arange(high) + 0.5) * h / high + y0 - 0.5, (torch.arange(wide) + 0.5) * w / wide + x0 - 0.5, indexing="ij")
     ray = torch.stack([(x - K[0, 2]) / K[0, 0], (y - K[1, 2]) / K[1, 1], torch.ones_like(x)], -1) @ knock      # back to the camera as it was
@@ -65,6 +65,18 @@ def close_up(photo, K, points, knock, believed, size):
         r = 1.3 if road else 2.7 - 1.1 * t
         pen.ellipse([x - r, y - r, x + r, y + r], fill=(*(int(m + (n - m) * t) for m, n in zip((255, 122, 60), COOL)), 70 if road else 255 - int(165 * t)))
     return Image.alpha_composite(out.convert("RGBA"), layer).convert("RGB")
+
+
+def card(before, after, says):
+    """What people see when somebody shares the link: 1200 x 630 pixels, readable when it is small."""
+    out = Image.new("RGB", (1200, 630), GROUND)
+    pen = ImageDraw.Draw(out)
+    pen.text((40, 22), "The camera got knocked.", font=letters(58, True), fill=TEXT)
+    pen.text((40, 92), "A small network notices, and by how much.", font=letters(40), fill=TEXT)
+    for x, picture, words in ((40, before, "Knocked by 2°: the dots miss"), (610, after, f"It says {says:.1f}°: now they fit")):
+        out.paste(picture, (x, 222))
+        pen.text((x, 172), words, font=letters(32, True), fill=WARM if x < 100 else COOL)
+    return out
 
 
 @torch.no_grad()
@@ -89,6 +101,7 @@ if __name__ == "__main__":
     a.add_argument("--out", type=Path, required=True)
     a.add_argument("--drive", type=Path, required=True)
     a.add_argument("--photo", type=int, required=True)
+    a.add_argument("--card", type=Path, help="also make the picture for shared links")
     a = a.parse_args()
     net = Net().cuda().eval()
     net.load_state_dict(torch.load(a.net, weights_only=True))
@@ -114,6 +127,8 @@ if __name__ == "__main__":
     knock, still, found = k[0].cpu(), torch.eye(3), turn(torch.tensor([turned]))[0]
     tall = 2 * HIGH * big
     pictures = [close_up(colour, lens, points, knock, believed, (WIDE * big, tall)) for believed in (still, found)]
+    if a.card:
+        card(*(close_up(colour, lens, points, knock, believed, (550, 378), (742, 152, 262, 180)) for believed in (still, found)), np.linalg.norm(turned)).save(a.card, quality=90)
 
     there = F.max_pool2d(drawn[:, 2:3], 8)[0, 0] > 0
     one, two = colours(eyes, pairs_of_features(net, Roads(a.roads, split(a.roads)[1])))
