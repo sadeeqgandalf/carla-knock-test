@@ -1,11 +1,15 @@
 """Step 2. Make training examples. Nobody labels anything.
 
-The camera was fine on these roads, so we turn the dots ourselves by a random angle. That angle is the label.
+The camera was fine on these roads, so we turn the photo ourselves by a random angle. That angle is the label.
 
-There is a trap. The lidar's rings always point the same way, so a network could read the turn off the rings and
-never look at the photo. So we first look at the scene through a window that is itself turned at random, photo and
-dots together. After that the rings say nothing certain about the knock. (D2L 4.7 opens with such a trap: a bank whose
-model judges people by their shoes.)
+It has to be the photo. A knocked camera takes a different photo, and the car goes on drawing the dots where they
+always were. Our first network practised with turned dots, which is just as easy and gives the same labels. But then
+the lidar's rings turn along, and that never happens in a car. Shown a black photo, that network still read 45% of an
+up-down knock and 41% of a tilt off the rings. (D2L 4.7 is about this: practice that differs from the job. It opens
+with a bank whose model judges people by their shoes.)
+
+The whole scene, photo and dots together, is also seen through a window turned a little at random. So the horizon is
+not always in the same row, and learning that row by heart does not pay.
 
 Everything here runs on the graphics card, for a whole batch at once.
 """
@@ -130,8 +134,9 @@ def straight(n, device="cuda"):
     return turn(torch.tensor([[DOWN, 0.0, 0.0]], device=device).expand(n, 3))
 
 
-def random_window(n, device="cuda"):
-    w = (torch.rand(n, 3, device=device) * 2 - 1) * torch.tensor([2.0, 6.0, 1.5], device=device)
+def random_window(n, most=(3.0, 8.0, 3.0), device="cuda"):
+    """The whole view turned a little at random, photo and dots together."""
+    w = (torch.rand(n, 3, device=device) * 2 - 1) * torch.tensor(most, device=device)
     return turn(w) @ straight(n, device)
 
 
@@ -144,14 +149,25 @@ def random_knock(n, most=3.5, device="cuda"):
     return torch.where((kind < 0.5)[:, None], w, torch.where((kind < 0.83)[:, None], small, one)).clamp(-most, most)
 
 
-def example(batch, window, knock, practice=True):
-    """One batch: the photo, the drawn dots, and the answers. In practice the light and the side of the road vary too."""
+def example(batch, window, knock, practice=True, variety=True, turned="photo"):
+    """One batch: the photo, the drawn dots, and the answers. In practice the light and the side of the road vary too,
+    and with `variety` also how sharp the photo is, how many dots there are, and where exactly the lidar sits."""
     photo, dots, K = batch
-    # The photo stays as it is, the dots get turned. How far each patch has to slide back is the label.
+    if practice and variety:
+        n, m, on = *dots.shape[:2], dots.device
+        kept = torch.rand(n, m, 1, device=on) > torch.rand(n, 1, 1, device=on) * 0.6                  # up to 60% of the dots missing
+        moved = torch.cat([torch.randn(n, 1, 3, device=on) * 0.02, torch.zeros(n, 1, 1, device=on)], 2)
+        dots = (dots + moved * (dots[..., 2:3] > 0)) * kept                                           # give or take 2 cm: nobody measures it better
+    # How far every patch of dots has to slide to sit right again is the label. It is the same either way.
     R = turn(knock)
-    seen, drawn, slide = look(photo, K, window), draw(dots, R @ window), slide_of(R)
+    if turned == "photo":
+        seen, drawn, slide = look(photo, K, R.transpose(1, 2) @ window), draw(dots, window), slide_of(R)
+    else:
+        seen, drawn, slide = look(photo, K, window), draw(dots, R @ window), slide_of(R)
     if practice:
         n, on = len(photo), photo.device
+        if variety:
+            seen = torch.lerp(seen, F.avg_pool2d(seen, 3, 1, 1), torch.rand(n, 1, 1, 1, device=on))   # out of focus
         seen = seen.clamp(0.001, 1) ** torch.exp(torch.randn(n, 1, 1, 1, device=on) * 0.35)           # darker or lighter
         seen = seen + torch.randn_like(seen) * torch.rand(n, 1, 1, 1, device=on) * 0.04               # grain
         flip = torch.rand(n, device=on) < 0.5                                                         # as if in a mirror

@@ -59,9 +59,11 @@ class Net(nn.Module):
     def forward(self, photo, dots):
         """For every patch: its slide in degrees (sideways, up-down), the log of its variance, and how well each place fits."""
         p, d = self.photo_eye(photo), self.dots_eye(dots)        # look
-        fits = self.compare(p, d) * self.log_sharp.exp()         # compare: 196 places for every patch
-        out = self.vote(torch.cat([fits, d], 1)).float()         # vote: how far, and how sure
-        return out[:, :2], out[:, 2:].clamp(-7, 5), fits.float()
+        with torch.autocast(photo.device.type, enabled=False):   # from here on in 32 bits: a slide is found from tiny differences between neighbouring fits
+            p, d = p.float(), d.float()
+            fits = self.compare(p, d) * self.log_sharp.exp()     # compare: 196 places for every patch
+            out = self.vote(torch.cat([fits, d], 1))             # vote: how far, and how sure
+        return out[:, :2], out[:, 2:].clamp(-7, 5), fits
 
     def answer(self, photo, dots):
         slide, log_var, _ = self(photo, dots)

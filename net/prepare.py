@@ -42,6 +42,30 @@ def at_photo_time(dots, motion):
     return np.stack([c * x - s * y, s * x + c * y, z], 1) + motion[8:11] * t[:, None]
 
 
+def half(photo):
+    """In grey, at half the size."""
+    return np.asarray(photo.convert("L").resize((photo.width // 2, photo.height // 2), Image.BOX))
+
+
+def half_lens(K, wide, high):
+    small = K.copy()
+    small[0] *= (wide // 2) / wide
+    small[1] *= (high // 2) / high
+    small[:2, 2] -= 0.25   # pixel centres: 0 in the big photo is -0.25 in the small one
+    return small
+
+
+def dots_of(scan, motion, R, t):
+    """One scan, as the left camera sees it when the photo is taken: metres to the right, down and ahead, and the shine."""
+    scan = scan.astype(np.float64)
+    far = np.linalg.norm(scan[:, :3], axis=1)
+    scan = scan[(scan[:, 0] > 1) & (far > 2.5) & (far < 80)]
+    p = at_photo_time(scan[:, :3], motion) @ R.T + t
+    # what the camera sees, and some 7 degrees around it, because the view will be turned later
+    near_view = (p[:, 2] > 1.5) & (np.abs(p[:, 0]) < p[:, 2] * 1.1) & (np.abs(p[:, 1]) < p[:, 2] * 0.45)
+    return p[near_view], scan[near_view, 3]
+
+
 def prepare(job):
     drive, out = job
     name = drive.name.removesuffix("_sync")
@@ -56,15 +80,9 @@ def prepare(job):
     dots = np.lib.format.open_memmap(out / f"{name}.dots.part.npy", "w+", np.int16, (len(frames), MOST_DOTS, 4))
     count, speed, rng = [], [], np.random.default_rng(0)
     for i, frame in enumerate(frames):
-        photos[i] = np.asarray(Image.open(drive / f"image_02/data/{frame}.png").convert("L").resize(size, Image.BOX))
-        scan = np.fromfile(drive / f"velodyne_points/data/{frame}.bin", np.float32).reshape(-1, 4).astype(np.float64)
+        photos[i] = half(Image.open(drive / f"image_02/data/{frame}.png"))
         motion = np.loadtxt(drive / f"oxts/data/{frame}.txt")
-        far = np.linalg.norm(scan[:, :3], axis=1)
-        scan = scan[(scan[:, 0] > 1) & (far > 2.5) & (far < 80)]
-        p = at_photo_time(scan[:, :3], motion) @ R.T + t
-        # what the camera sees, and some 7 degrees around it, because the dots will be turned later
-        near_view = (p[:, 2] > 1.5) & (np.abs(p[:, 0]) < p[:, 2] * 1.1) & (np.abs(p[:, 1]) < p[:, 2] * 0.45)
-        p, shine = p[near_view], scan[near_view, 3]
+        p, shine = dots_of(np.fromfile(drive / f"velodyne_points/data/{frame}.bin", np.float32).reshape(-1, 4), motion, R, t)
         if len(p) > MOST_DOTS:
             keep = np.sort(rng.choice(len(p), MOST_DOTS, replace=False))
             p, shine = p[keep], shine[keep]
@@ -75,11 +93,7 @@ def prepare(job):
     del photos, dots
     for kind in ("photos", "dots"):
         (out / f"{name}.{kind}.part.npy").rename(out / f"{name}.{kind}.npy")
-    small = K.copy()
-    small[0] *= size[0] / wide
-    small[1] *= size[1] / high
-    small[:2, 2] -= 0.25   # pixel centres: 0 in the big photo is -0.25 in the small one
-    (out / f"{name}.json").write_text(json.dumps({"name": name, "frames": frames, "K": small.tolist(), "count": count, "speed": speed}))
+    (out / f"{name}.json").write_text(json.dumps({"name": name, "frames": frames, "K": half_lens(K, wide, high).tolist(), "count": count, "speed": speed}))
     return name, len(frames)
 
 

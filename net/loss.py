@@ -57,6 +57,12 @@ def patient_bell_curve_loss(error, log_var, patience=0.5):
     return bell_curve_loss(error, log_var) * torch.exp(log_var.detach() * patience)
 
 
+def stranger_loss(slide, log_var, anything=10.0):
+    """The photo belongs to another road, so nobody can know the slide: it could be anything within +-10 degrees.
+    This is the bell curve loss, averaged over all those answers. It is lowest at "0, give or take 10"."""
+    return 0.5 * ((slide ** 2 + anything ** 2) * torch.exp(-log_var) + log_var)
+
+
 def turn_loss(turn, info, truth):
     """The same recipe for the final answer, three numbers with one 3 x 3 covariance: error^2 / variance becomes e' info e."""
     e = turn - truth
