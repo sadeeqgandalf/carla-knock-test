@@ -212,3 +212,73 @@ TEST(MonitorOptionsCheck, RejectsSettingsThatCanNeverProduceACheck) {
     EXPECT_THROW(DriftMonitor(rig.camera, rig.T_cam_lidar, options), std::invalid_argument) << "case " << which;
   }
 }
+
+// ---- agreement between frames
+
+namespace {
+
+/// Eight frames of which one is loud and misleading: its outlines weigh far more
+/// than the others' and sit where a camera turned by `turn` would put them.
+std::vector<Frame> one_loud_scene(const std::vector<Frame>& frames, const Pose& T, const Vec6& turn) {
+  std::vector<Frame> window(frames.begin(), frames.begin() + 8);
+  window[3] = with_sensor_knock(std::move(window[3]), T, turn);
+  window[3].lidar.weights *= 60.f;
+  return window;
+}
+
+}  // namespace
+
+TEST_F(MonitorTest, EveryFrameBacksARealKnock) {
+  const Vec6 motion = make_offset(0.2, 0.7, 0.0);
+  std::vector<Frame> window;
+  for (std::size_t i = 0; i < 8; ++i) window.push_back(frame(i, 0, motion));
+  const Check check = check_calibration(window, rig().camera, rig().T_cam_lidar, small_options());
+  EXPECT_NEAR(check.error_deg, rotation_deg(motion), 0.3);
+  EXPECT_DOUBLE_EQ(check.agreement.share_better, 1.0);
+  EXPECT_GT(check.agreement.t, 5.0);
+}
+
+TEST_F(MonitorTest, OneMisleadingSceneIsNotEvidence) {
+  std::vector<Frame> all;
+  for (std::size_t i = 0; i < 8; ++i) all.push_back(frame(i, kNever, Vec6::Zero()));
+  const std::vector<Frame> window = one_loud_scene(all, rig().T_cam_lidar, make_offset(0.0, 1.0, 0.0));
+
+  MonitorOptions options = small_options();
+  const Check fooled = check_calibration(window, rig().camera, rig().T_cam_lidar, options);
+  EXPECT_GT(fooled.error_deg, 0.4) << "the loud scene has to win the total, or this test shows nothing";
+  EXPECT_TRUE(fooled.exceeds) << "with the test off, the reading counts";
+  EXPECT_LT(fooled.agreement.share_better, 0.5);
+
+  options.min_agreement = 5.0;
+  const Check wary = check_calibration(window, rig().camera, rig().T_cam_lidar, options);
+  EXPECT_DOUBLE_EQ(wary.error_deg, fooled.error_deg) << "the reading itself is still reported";
+  EXPECT_FALSE(wary.exceeds);
+  EXPECT_TRUE(wary.unsure);
+}
+
+TEST_F(MonitorTest, AnUnsureCheckNeitherRaisesNorClearsTheAlarm) {
+  MonitorOptions options = small_options();
+  options.min_agreement = 5.0;
+  options.hop = 8;   // every check sees eight new frames
+  DriftMonitor monitor(rig().camera, rig().T_cam_lidar, options);
+  const Vec6 knock = make_offset(0.0, 1.0, 0.0);
+  std::vector<Frame> good, knocked;
+  for (std::size_t i = 0; i < 8; ++i) {
+    good.push_back(frame(i, kNever, Vec6::Zero()));
+    knocked.push_back(frame(i, 0, knock));
+  }
+  const std::vector<Frame> misleading = one_loud_scene(good, rig().T_cam_lidar, knock);
+  auto feed = [&](const std::vector<Frame>& window) {
+    std::optional<Check> last;
+    for (const Frame& f : window) last = monitor.push(f);
+    return *last;
+  };
+  EXPECT_TRUE(feed(misleading).unsure);
+  EXPECT_TRUE(feed(misleading).unsure);
+  EXPECT_EQ(monitor.health(), Health::kOk) << "two unsure checks must not raise it";
+  feed(knocked);
+  EXPECT_EQ(feed(knocked).health, Health::kDrifted) << "two real ones must";
+  EXPECT_TRUE(feed(misleading).unsure);
+  EXPECT_TRUE(feed(misleading).unsure);
+  EXPECT_EQ(monitor.health(), Health::kDrifted) << "and two unsure ones must not clear it";
+}

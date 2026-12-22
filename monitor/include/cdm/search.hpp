@@ -96,4 +96,22 @@ struct Estimate {
 Estimate estimate_offset(FrameSpan frames, const Camera& camera, const Pose& T_start,
                          const EstimateOptions& options = {});
 
+/// How widely a window agrees that one calibration beats another.
+///
+/// A knocked camera is wrong everywhere, so nearly every frame gains from the
+/// right correction. A quirk of one scene (a shadow beside a kerb, say) can
+/// outweigh the rest of the window in the total score, but it does not carry
+/// over to the other frames. Each frame's gain is taken as a share of its own
+/// score, so that a busy scene counts no more than a sparse one.
+struct Agreement {
+  double share_better = 0.0;   ///< share of frames that score higher under the candidate
+  double t = 0.0;              ///< mean gain divided by its standard error
+};
+
+/// What each frame gains from the candidate, as a share of its own score. A
+/// frame with no outline in view gains nothing.
+std::vector<double> frame_gains(FrameSpan frames, const Camera& camera, const Pose& current, const Pose& candidate);
+
+Agreement agreement(FrameSpan frames, const Camera& camera, const Pose& current, const Pose& candidate);
+
 }  // namespace cdm

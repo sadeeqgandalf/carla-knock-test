@@ -55,6 +55,7 @@ struct InjectionTrial {
   double end_score = 0.0;
   int evaluations = 0;
   bool took_wide_proposal = false;  ///< the answer came by way of the wide map
+  Agreement agreement;              ///< how widely the frames back the correction
 };
 
 /// For every window and every error level: disturb the reference calibration by

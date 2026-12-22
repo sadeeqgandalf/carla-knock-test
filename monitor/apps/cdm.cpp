@@ -250,7 +250,8 @@ int cmd_inject(const Args& args) {
 
   std::ofstream out = open_csv(args.str("out"));
   out << "window,first_frame,injected_deg,inj_rx,inj_ry,inj_rz,fraction_worse,cor_rx,cor_ry,cor_rz,estimate_deg,"
-         "res_rx,res_ry,res_rz,residual_deg,pixels_before,pixels_after,start_score,end_score,evaluations,via_wide\n"
+         "res_rx,res_ry,res_rz,residual_deg,pixels_before,pixels_after,start_score,end_score,evaluations,via_wide,"
+         "share_better,agree_t\n"
       << std::setprecision(8);
   for (const InjectionTrial& t : trials) {
     out << t.window_index << ',' << data.frame_numbers[t.first_frame] << ',' << t.injected_deg;
@@ -260,9 +261,31 @@ int cmd_inject(const Args& args) {
     out << ',' << rotation_deg(t.correction);
     for (int i = 0; i < 3; ++i) out << ',' << rad2deg(t.residual(i));
     out << ',' << rotation_deg(t.residual) << ',' << t.pixels_before << ',' << t.pixels_after << ',' << t.start_score
-        << ',' << t.end_score << ',' << t.evaluations << ',' << (t.took_wide_proposal ? 1 : 0) << '\n';
+        << ',' << t.end_score << ',' << t.evaluations << ',' << (t.took_wide_proposal ? 1 : 0) << ','
+        << t.agreement.share_better << ',' << t.agreement.t << '\n';
   }
   std::cout << trials.size() << " trials -> " << args.str("out") << "\n";
+  return 0;
+}
+
+/// One window under the magnifying glass: what the monitor reads, and which frames back it.
+int cmd_votes(const Args& args) {
+  Loaded data = load(args);
+  if (data.frames.empty()) throw std::runtime_error("no frames to look at");
+  if (args.has("knock")) {
+    for (Frame& frame : data.frames) frame = with_sensor_knock(std::move(frame), data.calib.T_cam0_velo, args.offset("knock"));
+  }
+  const Pose& current = data.calib.T_cam0_velo;
+  const Estimate best = estimate_offset(data.frames, data.calib.camera, current, search_options(args));
+  const Pose candidate = apply_offset(current, best.offset);
+  const std::vector<double> gains = frame_gains(data.frames, data.calib.camera, current, candidate);
+  std::ofstream out = open_csv(args.str("out"));
+  out << "frame,gain\n" << std::setprecision(6);
+  for (std::size_t i = 0; i < gains.size(); ++i) out << data.frame_numbers[i] << ',' << gains[i] << '\n';
+  const Agreement vote = agreement(data.frames, data.calib.camera, current, candidate);
+  std::cout << "reads " << rotation_deg(best.offset) << " deg (pitch " << rad2deg(best.offset(0)) << ", yaw "
+            << rad2deg(best.offset(1)) << ", roll " << rad2deg(best.offset(2)) << "); " << 100.0 * vote.share_better
+            << "% of frames gain, t = " << vote.t << "\n";
   return 0;
 }
 
@@ -274,6 +297,7 @@ MonitorOptions monitor_options(const Args& args) {
   options.alarm_deg = args.number("alarm", options.alarm_deg);
   options.checks_to_alarm = static_cast<int>(args.count("checks-to-alarm", static_cast<std::size_t>(options.checks_to_alarm)));
   options.checks_to_clear = static_cast<int>(args.count("checks-to-clear", static_cast<std::size_t>(options.checks_to_clear)));
+  options.min_agreement = args.number("min-agreement", options.min_agreement);
   options.search = search_options(args);
   options.baseline = args.offset("baseline");
   return options;
@@ -309,7 +333,8 @@ int cmd_monitor(const Args& args) {
   options.frame_stride = 1;   // the frames are already thinned out
   DriftMonitor monitor(calib.camera, calib.T_cam0_velo, options);
   std::ofstream out = open_csv(args.str("out"));
-  out << "check,first_frame,last_frame,time_s,knocked,err_rx,err_ry,err_rz,error_deg,score_gain,exceeds,health\n"
+  out << "check,first_frame,last_frame,time_s,knocked,err_rx,err_ry,err_rz,error_deg,score_gain,exceeds,health,"
+         "agree_t,share_better,unsure\n"
       << std::setprecision(6);
 
   long first_alarm_frame = -1;
@@ -345,7 +370,8 @@ int cmd_monitor(const Args& args) {
         << static_cast<double>(chosen[check->last_frame]) / rate_hz << ',' << (knocked ? 1 : 0);
     for (int k = 0; k < 3; ++k) out << ',' << rad2deg(check->error(k));
     out << ',' << check->error_deg << ',' << check->score_gain << ',' << (check->exceeds ? 1 : 0) << ','
-        << health_name(check->health) << '\n';
+        << health_name(check->health) << ',' << check->agreement.t << ',' << check->agreement.share_better << ','
+        << (check->unsure ? 1 : 0) << '\n';
   }
 
   std::cout << drive.size() << " frames, " << checks << " checks -> " << args.str("out") << "\n";
@@ -464,6 +490,8 @@ void usage() {
       "      Add known rotation errors to the reference calibration; record what is estimated.\n\n"
       "  cdm sweep   --drive DIR --out FILE.csv [--rot -2,-1,0,1,2] [--trans -0.2,0,0.2]\n"
       "      Score along each of the six axes: how sharply each one can be seen.\n\n"
+      "  cdm votes   --drive DIR --first N --max-frames 25 --out FILE.csv [--knock rx,ry,rz]\n"
+      "      Look at one window: what the monitor reads, and how much each frame gains from the correction.\n\n"
       "  cdm overlay --drive DIR --frame N --out FILE.png [--offset rx,ry,rz[,tx,ty,tz]]\n"
       "              [--points all|edges|plain]\n"
       "      Draw the lidar sweep on the camera image.\n\n"
@@ -476,6 +504,7 @@ void usage() {
       "  --gamma 0.8                         reach of the camera edge map; 0.98 is the paper's value\n"
       "  --wide-gamma 0                      above 0: also build a wide map and use the two-step search\n"
       "  --brightness linear|log\n"
+      "  --min-agreement 0                   ignore an error unless the frames back it this widely (see Agreement)\n"
       "  --min-travel 0                      metres the car must move before another frame is used (needs oxts files)\n"
       "  --sweep off|cw|ccw                  correct each sweep for the vehicle's motion (needs oxts files)\n"
       "  --search-step 0.4 --min-step 0.025  search step sizes in degrees\n\n"
@@ -497,6 +526,7 @@ int main(int argc, char** argv) {
     if (command == "demo") return cmd_demo(args);
     if (command == "monitor") return cmd_monitor(args);
     if (command == "inject") return cmd_inject(args);
+    if (command == "votes") return cmd_votes(args);
     if (command == "sweep") return cmd_sweep(args);
     if (command == "overlay") return cmd_overlay(args);
     usage();

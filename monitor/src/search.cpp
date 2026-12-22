@@ -144,4 +144,35 @@ Estimate estimate_offset(FrameSpan frames, const Camera& camera, const Pose& T_s
   return estimate;
 }
 
+std::vector<double> frame_gains(FrameSpan frames, const Camera& camera, const Pose& current, const Pose& candidate) {
+  std::vector<double> gains(frames.size(), 0.0);
+  for (std::size_t i = 0; i < frames.size(); ++i) {
+    const FrameSpan one(&frames[i], 1);
+    const double before = alignment_score(one, camera, current);
+    const double after = alignment_score(one, camera, candidate);
+    if (before + after > 0.0) gains[i] = (after - before) / (after + before);
+  }
+  return gains;
+}
+
+Agreement agreement(FrameSpan frames, const Camera& camera, const Pose& current, const Pose& candidate) {
+  const std::vector<double> gains = frame_gains(frames, camera, current, candidate);
+  Agreement result;
+  if (gains.size() < 2) return result;
+  const double n = static_cast<double>(gains.size());
+  double mean = 0.0;
+  double better = 0.0;
+  for (const double g : gains) {
+    mean += g / n;
+    better += g > 0.0 ? 1.0 : 0.0;
+  }
+  double variance = 0.0;
+  for (const double g : gains) variance += (g - mean) * (g - mean) / (n - 1.0);
+  result.share_better = better / n;
+  // The floor only avoids dividing by zero. Identical frames, as from a parked car,
+  // agree perfectly and prove nothing: thin them out by distance travelled first.
+  result.t = mean / std::sqrt(std::max(variance, 1e-8) / n);
+  return result;
+}
+
 }  // namespace cdm

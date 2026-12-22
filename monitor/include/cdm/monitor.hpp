@@ -27,6 +27,11 @@ struct MonitorOptions {
   int checks_to_alarm = 2;   ///< consecutive bad checks before the alarm is raised
   int checks_to_clear = 2;   ///< consecutive good checks before it is cleared
 
+  /// How widely the frames must back an error before it counts: the smallest
+  /// Agreement::t. A knocked camera is wrong in every scene, while a misleading
+  /// scene is wrong in one. Zero turns the test off.
+  double min_agreement = 0.0;
+
   /// What the monitor reads on a calibration known to be good, taken when the
   /// sensors are set up. It is subtracted from every later estimate.
   Vec6 baseline = Vec6::Zero();
@@ -45,7 +50,9 @@ struct Check {
   double error_deg = 0.0;        ///< rotation size of `error`
   double score_gain = 0.0;       ///< relative score improvement the suggested calibration brings
   Pose suggested;                ///< the calibration the search prefers
-  bool exceeds = false;          ///< error_deg >= alarm_deg
+  Agreement agreement;           ///< how widely the frames back `suggested` over the calibration in use
+  bool exceeds = false;          ///< error_deg >= alarm_deg, and the frames back it
+  bool unsure = false;           ///< error_deg >= alarm_deg, but too few frames back it: the alarm stays as it was
   Health health = Health::kOk;   ///< state after this check
 };
 

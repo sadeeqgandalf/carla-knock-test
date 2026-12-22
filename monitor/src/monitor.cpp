@@ -14,7 +14,10 @@ Check check_calibration(FrameSpan frames, const Camera& camera, const Pose& T_ca
   check.error = offset_between(check.suggested, T_cam_lidar) - options.baseline;
   check.error_deg = rotation_deg(check.error);
   check.score_gain = refined.start_score > 0.0 ? refined.end_score / refined.start_score - 1.0 : 0.0;
-  check.exceeds = check.error_deg >= options.alarm_deg;
+  check.agreement = agreement(frames, camera, T_cam_lidar, check.suggested);
+  const bool large = check.error_deg >= options.alarm_deg;
+  check.unsure = large && options.min_agreement > 0.0 && check.agreement.t < options.min_agreement;
+  check.exceeds = large && !check.unsure;
   return check;
 }
 
@@ -62,7 +65,9 @@ std::optional<Check> DriftMonitor::push(Frame frame) {
   check.first_frame = buffer_.front().frame_number;
   check.last_frame = buffer_.back().frame_number;
 
-  if (check.exceeds) {
+  if (check.unsure) {
+    // No evidence either way.
+  } else if (check.exceeds) {
     ++bad_streak_;
     good_streak_ = 0;
     if (bad_streak_ >= options_.checks_to_alarm) health_ = Health::kDrifted;
