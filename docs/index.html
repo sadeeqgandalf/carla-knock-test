@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Is the camera knocked, or is the car just fast?</title>
-<meta name="description" content="A monitor for self-driving cars kept raising false alarms. A simulator showed why, and fifteen real drives put the fix to the test.">
+<meta name="description" content="A monitor for self-driving cars kept raising false alarms. A simulator showed why, and real drives it had never seen put the fixes to the test.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1112'/%3E%3Crect x='8' y='5' width='6' height='22' rx='1' fill='%23a9aeae'/%3E%3Cg fill='%23ff8a5c'%3E%3Ccircle cx='15' cy='8' r='2'/%3E%3Ccircle cx='20' cy='8' r='2'/%3E%3Ccircle cx='15' cy='16' r='2'/%3E%3Ccircle cx='20' cy='16' r='2'/%3E%3Ccircle cx='15' cy='24' r='2'/%3E%3Ccircle cx='20' cy='24' r='2'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -120,16 +120,50 @@
   <section>
     <h2>The test on roads it had never seen</h2>
     <p class="lead">A fix that works in a simulator proves nothing about real roads. So I picked fifteen KITTI drives by number and length alone, froze the settings, and only then let the monitor see them. Each square is one check. Nothing is wrong with the camera on any of these drives, so every filled orange square is a mistake.</p>
-    <div id="drives" role="group" aria-label="Every check on each of the fifteen drives, before and after the four fixes"></div>
+    <div id="drives" class="drives" role="group" aria-label="Every check on each of the fifteen drives, before and after the four fixes"></div>
     <p class="key"><span><i class="ok"></i>Reads fine</span><span><i class="bad"></i>Reads as knocked</span><span><i class="unsure"></i>The scenes disagree, so it doesn't count</span><span><i class="alarm"></i>White outline: the alarm is on</span></p>
+  </section>
+
+  <section class="wide">
+    <h2>What the simulator hadn't shown me</h2>
+    <p class="lead">Four of those roads still fooled it, for two reasons that had never come up in CARLA.</p>
+    <h3>Leaves have edges everywhere</h3>
+    <p class="lead">On this road the monitor was sure that the camera had turned by <span id="trap-deg"></span>, and every scene agreed. Slide the dots to where it wanted them, and watch its score go up.</p>
+    <canvas id="trap" role="img" aria-label="A forest road with laser dots. The slider moves the dots from where they belong to where the monitor wanted them, tilted and up among the leaves."></canvas>
+    <label class="walk"><span>Where the dots belong</span><span>Where the monitor wanted them</span><input type="range" id="trap-at" min="0" max="1" step="0.005" value="0" aria-label="Slide the dots from where they belong to where the monitor wanted them"></label>
+    <svg id="trap-score" role="img" aria-label="Score along the way. The old score rises steadily away from the truth. The new one has a sharp peak at the truth and is near zero everywhere else."></svg>
+    <p class="note" id="trap-note"></p>
+
+    <h3>A real lidar doesn't shine from one point</h3>
+    <p class="lead">In CARLA all 64 lasers start from the same spot. In KITTI's lidar they sit <span id="rail-heights"></span> above the scan's origin, the spot its measurements start from. My half-way fix overlooked that, and close to the car it pushed the dots the wrong way.</p>
+    <div class="switch" id="rail-switch" role="group" aria-label="Where to put the dots">
+      <button data-at="hit" aria-pressed="true">Last ring that hit</button>
+      <button data-at="origin" aria-pressed="false">Half-way, my first version</button>
+      <button data-at="laser" aria-pressed="false">Half-way, from the laser itself</button>
+    </div>
+    <div class="rail" id="rail" data-at="hit">
+      <svg id="rail-side" role="img" aria-label="Side view, not to scale. The laser sits above the point the scan is measured from. One beam hits a guardrail just under its top edge. The next passes over it and lands on the grass behind. A line from the scan's origin to that spot on the grass crosses the rail below the first beam."></svg>
+      <svg id="rail-photo" role="img" aria-label="Close-up of a guardrail on a real road, with laser dots along its top edge that move with the switch"></svg>
+    </div>
+    <p class="verdict" id="rail-says" aria-live="polite"></p>
+    <p class="note" id="rail-note"></p>
+  </section>
+
+  <section>
+    <h2>Ten more roads it had never seen</h2>
+    <p class="lead">Those fifteen drives had now taught me something, so they could no longer test it. I froze the settings again and ran every KITTI drive that was left: all those of 100 to 500 photos in which the car covers at least 100 metres.</p>
+    <div id="drives-2" class="drives" role="group" aria-label="Every check on each of the ten drives, before, after four fixes, and after all six"></div>
+    <p class="note" id="drives-2-note"></p>
   </section>
 </main>
 
-<footer>Simulated streets: <a href="https://carla.org">CARLA</a> 0.9.16, whose towns are shared under CC-BY. Photo and laser data of the opening scene: KITTI dataset, © Karlsruhe Institute of Technology and Toyota Technological Institute at Chicago, <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>. Changed: dots added, motion removed and re-created.</footer>
+<footer>Simulated streets: <a href="https://carla.org">CARLA</a> 0.9.16, whose towns are shared under CC-BY. Photos and laser data of the opening scene and the forest road: KITTI dataset, © Karlsruhe Institute of Technology and Toyota Technological Institute at Chicago, <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>. Changed: dots added and moved, motion removed and re-created.</footer>
 
 <script src="app.js" type="module"></script>
 <script src="sweep.js" type="module"></script>
 <script src="results.js" type="module"></script>
 <script src="films.js" type="module"></script>
+<script src="trap.js" type="module"></script>
+<script src="rail.js" type="module"></script>
 </body>
 </html>

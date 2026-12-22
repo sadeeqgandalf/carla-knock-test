@@ -59,16 +59,24 @@ if (results.knocks.length) {
   }
 }
 
-// ---- the blind test, drive by drive
-if (results.blind) {
-  const { drives, alarms } = results.blind;
-  const longest = Math.max(...drives.flatMap((d) => [d.old.length, d.new.length]));
-  const strip = (checks) => checks.length ? `<svg viewBox="0 0 ${17 * longest} 22">${checks.map(([t, deg, bad, on, unsure], i) =>
-    `<rect class="${bad ? "bad" : unsure ? "unsure" : "ok"}${on ? " on" : ""}" x="${17 * i + 1}" y="3" width="13" height="16" rx="3"><title>${t.toFixed(1)} s: reads ${deg}°</title></rect>`).join("")}</svg>` : "<small>The car hardly moved, so no check</small>";
-  const head = (label, n, name) => `<div class="score"><strong>${label}</strong><span><b class="${name}">${n}</b> of ${drives.length} drives with a false alarm</span></div>`;
-  $("drives").innerHTML = `<span></span>${head("Before", alarms.old, "false")}${head("After the four fixes", alarms.new, "")}` +
-    drives.map((d) => `<span>${+d.drive.slice(8, 10)} Sept, ${d.drive.slice(-4)}</span>${strip(d.old)}${strip(d.new)}`).join("");
+// ---- the two blind tests, drive by drive
+const HEAD = { old: "Before", new: "Four fixes", final: "All six fixes" };
+function strips(box, { drives, alarms, versions }) {
+  const longest = Math.max(...drives.flatMap((d) => versions.map((v) => d[v].length)));
+  const strip = (checks, v) => `<div class="v-${v}">${checks.length ? `<svg viewBox="0 0 ${17 * longest} 22">${checks.map(([time, deg, bad, on, unsure], i) =>
+    `<rect class="${bad ? "bad" : unsure ? "unsure" : "ok"}${on ? " on" : ""}" x="${17 * i + 1}" y="3" width="13" height="16" rx="3"><title>${time.toFixed(1)} s: reads ${deg}°</title></rect>`).join("")}</svg>` : "<small>The car hardly moved, so no check</small>"}</div>`;
+  box.style.setProperty("--versions", versions.length);
+  box.classList.toggle("three", versions.length === 3);
+  box.innerHTML = "<span></span>" + versions.map((v, i) => `<div class="score v-${v}"><strong>${HEAD[v]}</strong><span><b class="${i === 0 ? "false" : i === versions.length - 1 ? "" : "between"}">${alarms[v]}</b> of ${drives.length} with a false alarm</span></div>`).join("") +
+    drives.map((d) => `<span>${+d.drive.slice(8, 10)} Sept, ${d.drive.slice(-4)}</span>${versions.map((v) => strip(d[v], v)).join("")}`).join("");
+}
+if (results.blind) strips($("drives"), results.blind);
+if (results.blind2) {
+  const { errors, fixed } = results.blind2, share = ([part, all]) => `${Math.round((100 * part) / all)}%`;
+  strips($("drives-2"), results.blind2);
+  $("drives-2-note").textContent = `It hasn't gone deaf. A camera half a degree out is noticed in ${share(errors.final["0.5"])} of checks (${share(errors.old["0.5"])} before) and one degree out in ${share(errors.final["1"])} (${share(errors.old["1"])}). ` +
+    `It also says better what to put right: it corrects a one-degree knock to within 0.3° in ${share(fixed.final)} of checks, up from ${share(fixed.old)}.`;
 }
 // a section whose results aren't in yet stays out of sight
-for (const [id, there] of [["places", results.places.length], ["drives", results.blind]]) $(id).closest("section").hidden = !there;
+for (const [id, there] of [["places", results.places.length], ["drives", results.blind], ["drives-2", results.blind2]]) $(id).closest("section").hidden = !there;
 document.documentElement.dataset.ready = "";

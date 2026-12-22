@@ -3,8 +3,8 @@
 
     tools/summarise.py
 
-Reads results/carla, results/dev and results/blind. Writes docs/data/results.json (the page), results/README.md
-(every table), and the parts of README.md between its <!-- begin X --> and <!-- end X --> marks.
+Reads the CSV files in results/. Writes docs/data/results.json (the page), results/README.md (every table), and
+the parts of README.md and docs/index.html between their <!-- begin X --> and <!-- end X --> marks.
 """
 import csv
 import json
@@ -15,11 +15,15 @@ from statistics import median
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "results"
 CARLA, DEV, BLIND = RESULTS / "carla", RESULTS / "dev", RESULTS / "blind"
-SETTINGS = ROOT / "knock/new_settings.txt"
+SETTINGS, FINAL = ROOT / "knock/new_settings.txt", ROOT / "knock/final_settings.txt"
 ALARM = 0.4  # degrees; a reading this large counts as a bad check
 TOWNS = ["Town01", "Town02", "Town03", "Town04", "Town05"]
 SPEEDS = [0, 30, 60, 90, 120]
 VERSIONS = ("old", "new")
+LABEL = {"old": "before", "new": "four fixes", "final": "all six fixes"}
+# The two blind tests, each on drives the monitor had never seen when its settings were frozen.
+FIRST = {"folder": BLIND, "drives": "blind_drives.txt", "versions": VERSIONS}
+SECOND = {"folder": RESULTS / "blind2", "drives": "blind_drives_2.txt", "versions": ("old", "new", "final")}
 
 
 # ---- reading
@@ -40,7 +44,9 @@ def cut_off(file):
 
 
 def bad(r, agreement=0):
-    """Does this window count against the camera? Same rule as the monitor's."""
+    """Does this window count against the camera? The monitor's own verdict, or the same rule for files from before it was written down."""
+    if agreement and "exceeds" in r:
+        return r["exceeds"] > 0
     return r["estimate_deg"] >= ALARM and (agreement == 0 or r["agree_t"] >= agreement)
 
 
@@ -63,7 +69,7 @@ def of(part, whole):
 
 
 def degrees(x, digits=2):
-    return f"{x:+.{digits}f}°".replace("-", "−")
+    return f"{x:+.{digits}f}°".replace("-", "−") if round(x, digits) else f"{0:.{digits}f}°"
 
 
 def table(head, lines):
@@ -142,11 +148,12 @@ KNOCK_FROM, SPACING = 120, 4  # the frame the camera is turned at, and metres be
 def knocks():
     """The simulated camera itself turned after 480 m. Does the alarm follow, and is there one without a knock?"""
     out, lines = [], []
-    if not all((CARLA / f"photos/new_{t}_{kind}.csv").exists() for t in TOWNS for kind in PHOTOS):
+    there = [v for v in SECOND["versions"] if all((CARLA / f"photos/{v}_{t}_{kind}.csv").exists() for t in TOWNS for kind in PHOTOS)]
+    if "new" not in there:
         return [], ""
     for kind, label in PHOTOS.items():
         one = {"photos": kind}
-        for v in VERSIONS:
+        for v in there:
             runs = [q for t in TOWNS if (q := rows(CARLA / f"photos/{v}_{t}_{kind}.csv"))]
             knock = KNOCK_FROM if kind.startswith("Knock") else 10 ** 9
             first = [next((int(r["last_frame"]) for r in q if alarmed(r)), None) for q in runs]
@@ -154,98 +161,155 @@ def knocks():
                       "metres": sorted(SPACING * (f - knock) for f in first if f is not None and f >= knock), "bad": sum(count(q, lambda r: r["exceeds"] > 0 and r["last_frame"] < knock) for q in runs),
                       "checks": sum(count(q, lambda r: r["last_frame"] < knock) for q in runs)}
         out.append(one)
-        for v in VERSIONS:
+        for v in there:
             o = one[v]
             found = "no knock to find" if o["noticed"] is None else f"{o['noticed']} of {o['towns']}" + (f", after {median(o['metres']):.0f} m ({o['metres'][0]} to {o['metres'][-1]})" if o["metres"] else "")
-            lines.append([label, "before" if v == "old" else "after", f"{o['false']} of {o['towns']}", of(o["bad"], o["checks"]), found])
+            lines.append([label, LABEL[v], f"{o['false']} of {o['towns']}", of(o["bad"], o["checks"]), found])
     return out, table(["street", "monitor", "towns with a false alarm", "healthy checks misread", "knock found"], lines)
 
 
 # ---- the blind test
 
-def blind():
-    """Fifteen KITTI drives chosen by number and length: the first monitor's own settings against the new ones."""
-    drives = (ROOT / "knock/blind_drives.txt").read_text().split()
-    if not all((BLIND / f"new_knock1_{d}.csv").exists() for d in drives):
-        return None, ""  # all or nothing: no peeking at half a test
-    cut = {"old": 0, "new": cut_off(BLIND / "new_settings.txt")}
-    frames = json.loads((BLIND / "frames.json").read_text())
-    out = {"drives": [], "errors": {}, "knocks": {}, "alarms": {}, "checks": {}, "fixed": {}}
+def blind(test):
+    """One blind test: every version of the monitor on the same drives, healthy, with errors added, and knocked half-way."""
+    folder, versions = test["folder"], test["versions"]
+    listed = ROOT / "knock" / test["drives"]
+    drives = listed.read_text().split() if listed.exists() else []
+    if not drives or not all((folder / f"{versions[-1]}_knock1_{d}.csv").exists() for d in drives):
+        return None, ("", "")  # all or nothing: no peeking at half a test
+    cut = {v: 0 if v == "old" else cut_off(folder / f"{v}_settings.txt") for v in versions}
+    frames = json.loads((folder / "frames.json").read_text())
+    out = {"versions": versions, "drives": [], "errors": {}, "knocks": {}, "alarms": {}, "checks": {}, "fixed": {}}
     for d in drives:
         one = {"drive": d}
-        for v in VERSIONS:
-            one[v] = [[r["time_s"], round(r["error_deg"], 2), int(r["exceeds"]), int(alarmed(r)), int(r["unsure"])] for r in rows(BLIND / f"{v}_{d}.csv")]
+        for v in versions:
+            one[v] = [[r["time_s"], round(r["error_deg"], 2), int(r["exceeds"]), int(alarmed(r)), int(r["unsure"])] for r in rows(folder / f"{v}_{d}.csv")]
         out["drives"].append(one)
-    for v in VERSIONS:
+    for v in versions:
         every = [c for o in out["drives"] for c in o[v]]
         out["alarms"][v] = sum(any(c[3] for c in o[v]) for o in out["drives"])
         out["checks"][v] = [sum(c[2] for c in every), len(every)]
-        q = [r for d in drives for r in rows(BLIND / f"{v}_errors_{d}.csv")]
-        added = {deg: [r for r in q if r["injected_deg"] == deg] for deg in (0, 0.5, 0.75, 1)}
+        q = [r for d in drives for r in rows(folder / f"{v}_errors_{d}.csv")]
+        added = {deg: [r for r in q if r["injected_deg"] == deg] for deg in (0, 0.5, 0.75, 1, 3)}  # 3 in the second test only
         out["errors"][v] = {str(deg): [count(s, lambda r: bad(r, cut[v])), len(s)] for deg, s in added.items()}
         out["fixed"][v] = [count(added[1], lambda r: r["residual_deg"] <= 0.3), len(added[1])]
         out["knocks"][v] = {}
         for deg in ("0.5", "1"):
-            k = {"runs": 0, "already_on": 0, "quiet_runs": 0, "found": 0, "delay_s": []}
+            k = {"already_on": 0, "quiet": 0, "found": 0, "could_fill": 0, "found_of_those": 0, "delay_s": []}
             for d, one in zip(drives, out["drives"]):
-                quiet = not any(c[3] for c in one[v])
-                q = rows(BLIND / f"{v}_knock{deg}_{d}.csv")
+                q = rows(folder / f"{v}_knock{deg}_{d}.csv")
                 if not any(r["knocked"] for r in q):
                     continue  # no check after the knock: the drive ends, or the car stops, too soon
-                k["runs"] += 1
-                k["quiet_runs"] += quiet
+                if any(c[3] for c in one[v]):
+                    k["already_on"] += 1  # it raises a false alarm on this drive anyway, so noticing the knock means nothing
+                    continue
+                middle = frames[d] // 2
                 first = next((r for r in q if alarmed(r)), None)
-                if first and not first["knocked"]:
-                    k["already_on"] += 1
-                elif first and quiet:
+                filled = any(r["first_frame"] >= middle for r in q)  # some check sees only scenes from after the knock
+                k["quiet"] += 1
+                k["could_fill"] += filled
+                if first:
                     k["found"] += 1
-                    k["delay_s"].append(round(first["time_s"] - frames[d] // 2 / 10, 1))  # ten frames a second, knocked at the middle one
+                    k["found_of_those"] += filled
+                    k["delay_s"].append(round(first["time_s"] - middle / 10, 1))  # ten frames a second
             out["knocks"][v][deg] = k
 
-    pair = lambda f: [f(v) for v in VERSIONS]
+    pair = lambda f: [f(v) for v in versions]
     lines = [["Nothing is wrong. **Does the alarm go off?**", *pair(lambda v: f"**on {out['alarms'][v]} of {len(drives)} drives**")],
              ["Nothing is wrong. Single checks that read as knocked", *pair(lambda v: of(*out["checks"][v]))]]
-    for deg in ("0.5", "0.75", "1"):
-        lines.append([f"The camera is {deg}° out. Is the window flagged?", *pair(lambda v: of(*out["errors"][v][deg]))])
+    for deg in ("0.5", "0.75", "1", "3"):
+        if out["errors"][versions[0]][deg][1]:
+            lines.append([f"The camera is {deg}° out. Is the window flagged?", *pair(lambda v: of(*out["errors"][v][deg]))])
     lines.append(["The camera is 1° out. Is it corrected to within 0.3°?", *pair(lambda v: of(*out["fixed"][v]))])
+
+    def followed(k):
+        return f"{k['found']} of {k['quiet']}" + (f", {median(k['delay_s']):.1f} s later" if k["delay_s"] else "")
     for deg in ("0.5", "1"):
-        lines.append([f"Knocked by {deg}° half-way, on drives that are otherwise quiet. Does the alarm follow?", *pair(lambda v: f"{out['knocks'][v][deg]['found']} of {out['knocks'][v][deg]['quiet_runs']} replays" +
-                                                                                                                (f", {median(out['knocks'][v][deg]['delay_s']):.1f} s later" if out["knocks"][v][deg]["delay_s"] else ""))])
-    main = table(["", "before", "after the four fixes"], lines)
+        lines.append([f"Knocked by {deg}° half-way, on drives without a false alarm. Does the alarm follow?", *pair(lambda v: followed(out["knocks"][v][deg]))])
+    lines.append(["The same, only where the window has time to fill with scenes from after the knock", *pair(lambda v: f"{sum(k['found_of_those'] for k in out['knocks'][v].values())} of {sum(k['could_fill'] for k in out['knocks'][v].values())}")])
+    head = [LABEL[v] for v in versions]
     cell = lambda c: "no check: the car hardly moved" if not c else f"{'**false alarm**' if any(x[3] for x in c) else 'quiet'}, {sum(x[2] for x in c)} of {len(c)} checks bad"
-    each = table(["drive", "before", "after the four fixes"], [[o["drive"].replace("_drive_", " "), cell(o["old"]), cell(o["new"])] for o in out["drives"]])
-    return out, (main, each)
+    return out, (table(["", *head], lines), table(["drive", *head], [[o["drive"].replace("_drive_", " "), *(cell(o[v]) for v in versions)] for o in out["drives"]]))
 
 
-def picture(test):
-    """Every check of every blind-test drive, before and after, as one SVG for the README."""
+def taken_away():
+    """The two causes the simulator had not shown: the final version on the 27 real drives seen by then, and the same without one of the two fixes. No vote."""
+    if not FINAL.exists():
+        return None, ("", "")
+    radius = int(setting(FINAL, "--surroundings", 0))
+    out = {"radius": radius}
+    for name, folder, start in (("all", "surroundings", f"{radius:02d}_"), ("no surroundings", "surroundings", "00_"), ("no lasers", "lasers", "")):
+        files = sorted((RESULTS / folder).glob(f"{start}2011*.csv"))
+        if len(files) < 27:
+            return None, ("", "")
+        q = [r for f in files for r in rows(f)]
+        healthy, one = [r for r in q if r["injected_deg"] == 0], [r for r in q if r["injected_deg"] == 1]
+        out[name] = {"drives": len(files), "bad": count(healthy, bad), "windows": len(healthy), "fixed": count(one, lambda r: r["residual_deg"] <= 0.3), "errors": len(one),
+                     "largest": round(max(r["estimate_deg"] for r in healthy), 1), "left": median([r["residual_deg"] for r in one])}
+    lines = [[label, of(o["bad"], o["windows"]), f"{o['largest']:g}°", of(o["fixed"], o["errors"]), degrees(o["left"]).lstrip("+")]
+             for label, o in (("everything", out["all"]), ("edges need not stand out from their surroundings", out["no surroundings"]), ("beams not traced from their own laser", out["no lasers"]))]
+    return out, table(["", "healthy windows misread", "largest healthy reading", "1° errors corrected to within 0.3°", "typically left over"], lines)
+
+
+def big():
+    """Knocks far larger than any the settings were chosen on, on the 27 real drives seen by then."""
+    lines, out = [], {}
+    for v in ("old", "final"):
+        q = [r for f in sorted((RESULTS / "large").glob(f"{v}_2011*.csv")) for r in rows(f)]
+        if not q:
+            return None, ""
+        for deg in (2, 3, 5, 10):
+            some = [r for r in q if r["injected_deg"] == deg]
+            out[f"{v} {deg}"] = [count(some, lambda r: r["exceeds"] > 0), count(some, lambda r: r["residual_deg"] <= 0.3), len(some)]
+    for deg in (2, 3, 5, 10):
+        lines.append([f"{deg}°", *(of(out[f"{v} {deg}"][k], out[f"{v} {deg}"][2]) for k in (0, 1) for v in ("old", "final"))])
+    return out, table(["knock", "flagged, before", "flagged, all six fixes", "corrected to within 0.3°, before", "corrected to within 0.3°, all six fixes"], lines)
+
+
+def heights():
+    """Where the lasers of KITTI's lidar and of CARLA's sit, from one scan of each recording."""
+    out = {}
+    for name, files in (("KITTI", RESULTS.glob("lasers/heights/2011*.csv")), ("CARLA", RESULTS.glob("lasers/heights/Town*.csv"))):
+        q = [r for f in sorted(files) for r in rows(f)]
+        if not q:
+            return None, ""
+        half = {k: median(100 * r["height_m"] for r in q if (r["laser"] < 32) == (k == "upper")) for k in ("upper", "lower")}
+        out[name] = {"scans": len(q) // 64, "lasers": len(q), "fit": sum(int(r["known"]) for r in q), "worst_mm": max(1000 * r["leftover_m"] for r in q), **half}
+    return out, table(["", "scans", "upper 32 lasers", "lower 32 lasers", "worst fit to a cone"],
+                      [[k, o["scans"], f"{o['upper']:.1f} cm".replace("-0.0", "0.0"), f"{o['lower']:.1f} cm".replace("-0.0", "0.0"), f"{o['worst_mm']:.1f} mm"] for k, o in out.items()])
+
+
+def picture(test, versions=("old", "final")):
+    """Every check of every drive in the second blind test, before and after, as one SVG for the README."""
     text = lambda x, y, words, extra="": f'<text x="{x}" y="{y}" {extra}>{words}</text>'
     top, row, step, n = 92, 30, 17, len(test["drives"])
-    columns = {"old": 150, "new": 690}
-    out = [text(columns[v], 40, name, 'font-size="24" font-weight="600" fill="#f3f1ec"') + text(columns[v], 66, f"alarm on {test['alarms'][v]} of {n} drives", f'fill="{colour}"') for v, name, colour in (("old", "Before", "#ff8a5c"), ("new", "After the four fixes", "#7fd6a4"))]
+    columns = dict(zip(versions, (150, 690)))
+    look = dict(zip(versions, (("Before", "#ff8a5c"), ("After all six fixes", "#7fd6a4"))))
+    out = [text(columns[v], 40, look[v][0], 'font-size="24" font-weight="600" fill="#f3f1ec"') + text(columns[v], 66, f"false alarm on {test['alarms'][v]} of {n} drives", f'fill="{look[v][1]}"') for v in versions]
     for i, one in enumerate(test["drives"]):
         y = top + i * row
         out.append(text(28, y + 15, one["drive"][5:].replace("_drive_", " ").replace("_", "/")))
         for v, x in columns.items():
             for k, (seconds, degrees_read, counts, alarm, unsure) in enumerate(one[v]):
-                look = 'fill="#ff8a5c"' if counts else 'fill="none" stroke="#ff8a5c" stroke-width="1.5"' if unsure else 'fill="#4d6a5a"'
-                out.append(f'<rect x="{x + k * step}" y="{y + 2}" width="13" height="16" rx="3" {look}/>' + (f'<rect x="{x + k * step - 1}" y="{y + 1}" width="15" height="18" rx="4" fill="none" stroke="#f3f1ec" stroke-width="2"/>' if alarm else ""))
+                fill_with = 'fill="#ff8a5c"' if counts else 'fill="none" stroke="#ff8a5c" stroke-width="1.5"' if unsure else 'fill="#4d6a5a"'
+                out.append(f'<rect x="{x + k * step}" y="{y + 2}" width="13" height="16" rx="3" {fill_with}/>' + (f'<rect x="{x + k * step - 1}" y="{y + 1}" width="15" height="18" rx="4" fill="none" stroke="#f3f1ec" stroke-width="2"/>' if alarm else ""))
             if not one[v]:
                 out.append(text(x, y + 15, "the car hardly moved, so no check", 'fill="#a9aeae"'))
     y = top + n * row + 24
-    for x, look, words in ((28, 'fill="#4d6a5a"', "reads fine"), (150, 'fill="#ff8a5c"', "reads as knocked"), (320, 'fill="none" stroke="#ff8a5c" stroke-width="1.5"', "the scenes disagree, so it doesn't count"), (640, 'fill="none" stroke="#f3f1ec" stroke-width="2"', "the alarm is on")):
-        out.append(f'<rect x="{x}" y="{y - 13}" width="13" height="16" rx="3" {look}/>' + text(x + 22, y, words, 'fill="#a9aeae"'))
+    for x, fill_with, words in ((28, 'fill="#4d6a5a"', "reads fine"), (150, 'fill="#ff8a5c"', "reads as knocked"), (320, 'fill="none" stroke="#ff8a5c" stroke-width="1.5"', "the scenes disagree, so it doesn't count"), (640, 'fill="none" stroke="#f3f1ec" stroke-width="2"', "the alarm is on")):
+        out.append(f'<rect x="{x}" y="{y - 13}" width="13" height="16" rx="3" {fill_with}/>' + text(x + 22, y, words, 'fill="#a9aeae"'))
     w, h = 1200, y + 28
     (ROOT / "docs/blind.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" font-family="Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f3f1ec">'
                                          f'<rect width="{w}" height="{h}" rx="12" fill="#0f1112"/>' + "".join(out) + "</svg>\n")
 
 
-def causes(speed, wall, place_count, vote):
+def causes(speed, wall, place_count, vote, away):
     """The README's short version: what fools the monitor, what showed it, and what fixes it."""
     rec, cor = speed["middle"]["recorded"], speed["middle"]["corrected"]
     hit, half = wall["all"]["hit"], wall["all"]["boundary"]
     one, many = place_count[0], place_count[-1]
-    return table(["What fools it", "How the simulator shows it, with nothing wrong", "The fix"], [
+    now, no_look, no_trace = away["all"], away["no surroundings"], away["no lasers"]
+    return table(["What fooled it", "How it shows, with nothing wrong", "The fix"], [
         ["**The lidar turns while the car drives.** It sees the left a moment before the photo and the right a moment after, so the dots slide as if the camera had been turned.",
          f"Same street, same photos: the sideways reading goes from {degrees(rec[0])} standing still to {degrees(rec[-1])} at {SPEEDS[-1]} km/h.",
          f"Move every point to where it was at the moment of the photo (`--sweep cw`). At {SPEEDS[-1]} km/h it reads {degrees(cor[-1])}."],
@@ -254,15 +318,19 @@ def causes(speed, wall, place_count, vote):
         ["**A parked car sees one scene 25 times.** The monitor adds up 25 scenes so that their oddities average out, and here nothing does.",
          f"{percent(one['bad'], one['windows'])} of checks read as knocked with one place in the window, {percent(many['bad'], many['windows'])} with 25.", "Count a scene only once the car has moved a metre (`--min-travel 1`)."],
         ["**A few odd scenes can outweigh all the others.** A real knock is wrong in every scene.",
-         f"Of the {vote['healthy_windows']} checks with the fixes above, {len(vote['healthy'])} still read as knocked.", f"Let every scene vote, and ignore a reading they don't back (`--min-agreement {vote['cut']:g}`). That leaves {vote['healthy_kept']}, and keeps {percent(vote['hurt_kept'], len(vote['hurt']))} of the real errors found."]])
+         f"Of the {vote['healthy_windows']} checks with the fixes above, {len(vote['healthy'])} still read as knocked.", f"Let every scene vote, and ignore a reading they don't back (`--min-agreement {vote['cut']:g}`). That leaves {vote['healthy_kept']}, and keeps {percent(vote['hurt_kept'], len(vote['hurt']))} of the real errors found."],
+        ["**Leaves have edges everywhere.** The score adds up the edges under all the dots, so sliding them onto a tree pays, and so does turning more of them into the picture.",
+         f"This had not come up in the simulator. On the real drives, without this fix, {percent(no_look['bad'], no_look['windows'])} of checks read as knocked, by up to {no_look['largest']:g}°.",
+         f"Count an edge only for how far it stands out from the {away['radius']} pixels around it (`--surroundings {away['radius']}`). That leaves {percent(now['bad'], now['windows'])}, with nothing above {now['largest']:g}°."],
+        ["**A real lidar does not shine from one point.** KITTI's lasers sit 12 or 20 cm above the point the scan is measured from. Seen from there, the ring that passed over a near edge can seem to run below it, and half-way goes the wrong way.",
+         f"It could not show in CARLA, where every laser is at that point. On the real drives, without this fix, {percent(no_trace['bad'], no_trace['windows'])} of checks read as knocked.",
+         f"Measure where each laser sits from the scan itself, and follow the beam from there (`--place beam`). That leaves {percent(now['bad'], now['windows'])}. What remains of a one-degree error after correcting it falls from {degrees(no_trace['left']).lstrip('+')} to {degrees(now['left']).lstrip('+')}."]])
 
-
-# ---- together
 
 def fill(path, parts):
     text = path.read_text()
     for name, body in parts.items():
-        text, n = re.subn(rf"(<!-- begin {name} -->\n).*?(<!-- end {name} -->)", lambda m: m[1] + body + m[2], text, flags=re.S)
+        text, n = re.subn(rf"(<!-- begin {name} -->\n?).*?(<!-- end {name} -->)", lambda m: m[1] + body + m[2], text, flags=re.S)
         if n != 1:
             raise SystemExit(f"{path.name} should have one place for {name!r}, found {n}")
     path.write_text(text)
@@ -275,25 +343,42 @@ def main():
     wall, wall_table = walls()
     vote, vote_table = agreement(cut, place)
     knock, knock_table = knocks()
-    test, test_tables = blind()
-    (ROOT / "docs/data/results.json").write_text(json.dumps({"speed": speed, "places": place_count, "walls": wall, "agreement": vote, "knocks": knock, "blind": test}))
+    away, away_table = taken_away()
+    sits, sits_table = heights()
+    large, big_table = big()
+    first, first_tables = blind(FIRST)
+    second, second_tables = blind(SECOND)
+    (ROOT / "docs/data/results.json").write_text(json.dumps({"speed": speed, "places": place_count, "walls": wall, "agreement": vote, "knocks": knock, "blind": first, "blind2": second, "big": large,
+                                                               "lasers": away and {"drives": away["all"]["drives"], "without": away["no lasers"], "with": away["all"]}}))
 
-    text = ["# Every result\n", "Written by `tools/summarise.py` from the CSV files in this folder.\n", f"New settings: `{SETTINGS.read_text().strip()}`\n"]
-    if test:
-        text += ["## Blind test: fifteen KITTI drives, never looked at before\n", test_tables[0], test_tables[1]]
+    text = ["# Every result\n", "Written by `tools/summarise.py` from the CSV files in this folder.\n",
+            f"- before: the first monitor's own settings\n- four fixes: `{SETTINGS.read_text().strip()}`" + (f"\n- all six fixes: `{FINAL.read_text().strip()}`" if FINAL.exists() else "") + "\n"]
+    if second:
+        text += ["## Second blind test: ten KITTI drives\n", *second_tables]
+    if first:
+        text += ["## First blind test: fifteen KITTI drives\n", *first_tables]
+    if away:
+        text += ["## What the two later fixes add\n", "The final settings on the 27 real drives seen before the second blind test, then without one of the two. Every reading of 0.4° or more counts here, whether or not the scenes back it, and there is no second search.\n", away_table]
+    if big_table:
+        text += ["## Big knocks\n", "Far larger than any the settings were chosen on, on the same 27 real drives. One check each.\n", big_table]
+    if sits:
+        text += ["## Where the lasers sit\n", "Height above the point the scan is measured from, found from the scan itself (`cdm lasers`).\n", sits_table]
     text += ["## Simulator: the sideways reading at five speeds\n", "The camera is mounted perfectly and the photos are the same at every speed, so every reading should be zero.\n", speed_table,
              "## Simulator: where an outline point is placed\n", "On the last lidar beam that hit, or half-way to the one that missed. 60 km/h, sweep corrected, nothing wrong.\n", wall_table,
              "## The vote between scenes\n", vote_table]
     if place_count:
         text += ["## Simulator: how many different places the window holds\n", "Standing still, outline half-way, nothing wrong.\n", place_table]
     if knock:
-        text += ["## Simulator: the camera itself knocked, night, and rain\n", "60 km/h. The knock comes after 480 m, in a random direction from a fixed seed.\n", knock_table]
+        text += ["## Simulator: the camera itself knocked, night, and rain\n", "At 60 km/h. The knock comes after 480 m, in a random direction from a fixed seed.\n", knock_table]
     (RESULTS / "README.md").write_text("\n".join(text))
-    if test:
-        picture(test)
-        fill(ROOT / "README.md", {"blind": test_tables[0], "causes": causes(speed, wall, place_count, vote)})
-        n, alarms = len(test["drives"]), test["alarms"]
-        fill(ROOT / "docs/index.html", {"result": f'  <p class="result">The monitor used to raise a false alarm on <b>{alarms["old"]} of {n}</b> real drives. After what a simulator taught me, on <b>{alarms["new"]} of {n}</b>.</p>\n'})
+    if second:
+        picture(second)
+        was, now = (first["knocks"][v]["1"] for v in VERSIONS)
+        told = f"The first came after four fixes, on fifteen other drives. False alarms fell from {first['alarms']['old']} drives to {first['alarms']['new']}. The price: after a 1° knock half-way, the alarm followed on {now['found']} of {now['quiet']} quiet drives, down from {was['found']} of {was['quiet']}. What still went wrong there led to the last two fixes."
+        cone = f"In one scan from each of the {sits['KITTI']['scans']} real drives seen by then, all {sits['KITTI']['fit']:,} lasers fit such a line to within {sits['KITTI']['worst_mm']:.0f} mm."
+        fill(ROOT / "README.md", {"blind": second_tables[0], "first": told, "cone": cone, "causes": causes(speed, wall, place_count, vote, away)})
+        n, alarms = len(second["drives"]), second["alarms"]
+        fill(ROOT / "docs/index.html", {"result": f'  <p class="result">On real roads it had never seen, the monitor used to raise a false alarm on <b>{alarms["old"]} of {n}</b> drives. Now it does on <b>{alarms["final"]} of {n}</b>.</p>\n'})
     print((RESULTS / "README.md").read_text())
 
 

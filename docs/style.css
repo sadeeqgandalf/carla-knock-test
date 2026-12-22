@@ -20,6 +20,7 @@ header p, .lead { font-size: 20px; color: var(--soft); max-width: 66ch; margin-t
 header .result { color: var(--text); }
 .result b { color: var(--good); }
 .result b:first-of-type { color: var(--turn); }
+h3 { font-size: 24px; line-height: 1.2; margin-top: 48px; }
 section { margin-top: 84px; }
 .note { color: var(--soft); max-width: 78ch; margin-top: 14px; }
 
@@ -91,6 +92,41 @@ button[aria-pressed="true"] { background: var(--text); color: var(--ground); bor
 #weather figcaption { font-size: 17px; margin-top: 10px; }
 #weather b { display: block; color: var(--text); font-size: 20px; }
 
+/* The forest */
+#trap { aspect-ratio: 1242 / 375; border-radius: 8px; margin-top: 24px; }
+.walk { --own: var(--text); display: grid; grid-template-columns: 1fr 1fr; margin-top: 16px; font-size: 18px; font-weight: 600; }
+.walk span:nth-child(2) { text-align: right; }
+.walk input { grid-column: 1 / -1; }
+#trap-score { display: block; width: 100%; height: auto; margin-top: 18px; overflow: visible; }
+#trap-score text { fill: var(--soft); font-size: 15px; }
+#trap-score .word { font-size: 17px; font-weight: 600; }
+#trap-score .axis { stroke: var(--line); }
+#trap-score .now { stroke: var(--text); stroke-width: 1.5; opacity: .6; }
+#trap-score path { fill: none; stroke-width: 3.5; stroke-linejoin: round; }
+#trap-score path.before { stroke: var(--turn); } #trap-score circle.before, #trap-score text.before { fill: var(--turn); }
+#trap-score path.after { stroke: var(--good); } #trap-score circle.after, #trap-score text.after { fill: var(--good); }
+
+/* The guardrail: a side view and the real thing, moved by one switch */
+.rail { display: grid; grid-template-columns: 5fr 7fr; gap: 28px; align-items: center; margin-top: 18px; }
+.rail svg { display: block; width: 100%; height: auto; }
+#rail-photo { border-radius: 8px; }
+#rail-photo .dot { stroke: rgb(15 17 18 / .75); stroke-width: .25; }
+.rail circle.dot { transition: transform .8s cubic-bezier(.3, .7, .2, 1), fill .8s; fill: var(--text); }
+.rail[data-at="origin"] circle.dot { fill: var(--turn); }
+.rail[data-at="laser"] circle.dot { fill: var(--good); }
+#rail-side text { fill: var(--soft); font-size: 15px; }
+#rail-side .land, #rail-side .beam { stroke: var(--soft); stroke-width: 1.5; fill: none; }
+#rail-side .beam { opacity: .55; }
+#rail-side .metal { fill: #cfd3d2; }
+#rail-side .post, #rail-side .lidar { fill: var(--line); }
+#rail-side .laser { fill: var(--text); }
+#rail-side .spot { fill: var(--ground); stroke: var(--text); stroke-width: 2; }
+.rail .way { stroke-width: 3; opacity: 0; transition: opacity .5s; }
+.rail .way.origin { stroke: var(--turn); stroke-dasharray: 8 7; }
+.rail .way.laser { stroke: var(--good); }
+#rail[data-at="origin"] .way.origin, #rail[data-at="laser"] .way.laser { opacity: 1; }
+#rail-says { min-height: 60px; margin-top: 14px; max-width: 78ch; }
+
 /* 25 scenes, 25 votes */
 .ballots { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 26px; }
 .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
@@ -130,12 +166,13 @@ button[aria-pressed="true"] { background: var(--text); color: var(--ground); bor
 #places b { display: block; color: var(--text); font-size: 21px; }
 
 /* One square per check: a row for each drive, before and after side by side */
-#drives { display: grid; grid-template-columns: max-content 1fr 1fr; gap: 9px 36px; align-items: center; margin-top: 30px; color: var(--soft); font-size: 16px; }
-#drives svg { display: block; width: 100%; overflow: visible; }
+.drives { display: grid; grid-template-columns: max-content repeat(var(--versions, 2), 1fr); gap: 9px 36px; align-items: center; margin-top: 30px; color: var(--soft); font-size: 16px; }
+.drives svg { display: block; width: 100%; overflow: visible; }
 .score { padding-bottom: 12px; }
 .score strong { display: block; color: var(--text); font-size: 21px; font-weight: 600; }
 .score b { font-size: 60px; line-height: 1; margin-right: 6px; color: var(--good); }
 .score b.false { color: var(--turn); }
+.score b.between { color: var(--text); }
 rect.ok { fill: #4d6a5a; }
 rect.bad { fill: var(--turn); }
 rect.unsure { fill: none; stroke: var(--turn); stroke-width: 1.5; }
@@ -155,10 +192,11 @@ a { color: inherit; }
 @media (max-width: 760px) {
   .controls { grid-template-columns: 1fr; }
   .verdict { min-height: 112px; }
-  .ballots, #weather { grid-template-columns: 1fr; }
-  #drives { grid-template-columns: 1fr 1fr; gap: 6px 18px; }
-  #drives > span { grid-column: 1 / -1; margin-top: 8px; }
-  #drives > span:first-child { display: none; }
+  .ballots, #weather, .rail { grid-template-columns: 1fr; }
+  #rail-says { min-height: 90px; }
+  .drives { grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+  .drives > span { grid-column: 1 / -1; margin-top: 8px; }
+  .drives > span:first-child, .drives.three .v-new { display: none; }
   #places { grid-template-columns: 1fr 1fr; }
   .tag, #knock-state { bottom: 8px; padding: 3px 9px; font-size: 14px; }
   .tag.left, #knock-state { left: 8px; }

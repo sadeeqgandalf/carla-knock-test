@@ -2,11 +2,12 @@
 
 Written by `tools/summarise.py` from the CSV files in this folder.
 
-New settings: `--sweep cw --min-travel 1 --place boundary --min-agreement 5.5`
+- before: the first monitor's own settings
+- four fixes: `--sweep cw --min-travel 1 --place boundary --min-agreement 5.5`
 
-## Blind test: fifteen KITTI drives, never looked at before
+## First blind test: fifteen KITTI drives
 
-|  | before | after the four fixes |
+|  | before | four fixes |
 |---|---|---|
 | Nothing is wrong. **Does the alarm go off?** | **on 7 of 15 drives** | **on 4 of 15 drives** |
 | Nothing is wrong. Single checks that read as knocked | 68 of 224 (30%) | 20 of 176 (11%) |
@@ -14,10 +15,11 @@ New settings: `--sweep cw --min-travel 1 --place boundary --min-agreement 5.5`
 | The camera is 0.75° out. Is the window flagged? | 223 of 224 (100%) | 163 of 176 (93%) |
 | The camera is 1° out. Is the window flagged? | 224 of 224 (100%) | 169 of 176 (96%) |
 | The camera is 1° out. Is it corrected to within 0.3°? | 120 of 224 (54%) | 123 of 176 (70%) |
-| Knocked by 0.5° half-way, on drives that are otherwise quiet. Does the alarm follow? | 5 of 8 replays, 4.8 s later | 3 of 8 replays, 8.5 s later |
-| Knocked by 1° half-way, on drives that are otherwise quiet. Does the alarm follow? | 5 of 8 replays, 5.5 s later | 3 of 8 replays, 8.7 s later |
+| Knocked by 0.5° half-way, on drives without a false alarm. Does the alarm follow? | 5 of 8, 4.8 s later | 3 of 8, 8.5 s later |
+| Knocked by 1° half-way, on drives without a false alarm. Does the alarm follow? | 5 of 8, 5.5 s later | 3 of 8, 8.7 s later |
+| The same, only where the window has time to fill with scenes from after the knock | 8 of 8 | 6 of 6 |
 
-| drive | before | after the four fixes |
+| drive | before | four fixes |
 |---|---|---|
 | 2011_09_26 0001 | quiet, 0 of 3 checks bad | quiet, 0 of 3 checks bad |
 | 2011_09_26 0014 | **false alarm**, 8 of 17 checks bad | **false alarm**, 3 of 17 checks bad |
@@ -42,17 +44,17 @@ The camera is mounted perfectly and the photos are the same at every speed, so e
 |  | 0 km/h | 30 km/h | 60 km/h | 90 km/h | 120 km/h |
 |---|---|---|---|---|---|
 | Town01, recorded | −0.025° | −0.062° | −0.075° | −0.100° | −0.125° |
-| Town01, corrected | −0.025° | +0.000° | +0.000° | +0.000° | +0.000° |
+| Town01, corrected | −0.025° | 0.000° | 0.000° | 0.000° | 0.000° |
 | Town02, recorded | −0.025° | −0.075° | −0.075° | −0.100° | −0.075° |
-| Town02, corrected | −0.025° | −0.013° | +0.000° | +0.000° | +0.000° |
-| Town03, recorded | +0.000° | −0.050° | −0.075° | −0.100° | −0.100° |
-| Town03, corrected | +0.000° | +0.000° | +0.000° | +0.000° | +0.013° |
+| Town02, corrected | −0.025° | −0.013° | 0.000° | 0.000° | 0.000° |
+| Town03, recorded | 0.000° | −0.050° | −0.075° | −0.100° | −0.100° |
+| Town03, corrected | 0.000° | 0.000° | 0.000° | 0.000° | +0.013° |
 | Town04, recorded | −0.050° | −0.075° | −0.100° | −0.113° | −0.125° |
-| Town04, corrected | −0.050° | −0.025° | −0.013° | −0.013° | +0.000° |
-| Town05, recorded | +0.000° | −0.025° | −0.075° | −0.100° | −0.100° |
-| Town05, corrected | +0.000° | +0.000° | +0.025° | +0.000° | +0.025° |
+| Town04, corrected | −0.050° | −0.025° | −0.013° | −0.013° | 0.000° |
+| Town05, recorded | 0.000° | −0.025° | −0.075° | −0.100° | −0.100° |
+| Town05, corrected | 0.000° | 0.000° | +0.025° | 0.000° | +0.025° |
 | **middle town, recorded** | −0.025° | −0.062° | −0.075° | −0.100° | −0.100° |
-| **middle town, corrected** | −0.025° | +0.000° | +0.000° | +0.000° | +0.000° |
+| **middle town, corrected** | −0.025° | 0.000° | 0.000° | 0.000° | 0.000° |
 
 ## Simulator: where an outline point is placed
 
@@ -91,17 +93,17 @@ Standing still, outline half-way, nothing wrong.
 
 ## Simulator: the camera itself knocked, night, and rain
 
-60 km/h. The knock comes after 480 m, in a random direction from a fixed seed.
+At 60 km/h. The knock comes after 480 m, in a random direction from a fixed seed.
 
 | street | monitor | towns with a false alarm | healthy checks misread | knock found |
 |---|---|---|---|---|
 | clear noon, nothing wrong | before | 3 of 5 | 32 of 220 (15%) | no knock to find |
-| clear noon, nothing wrong | after | 1 of 5 | 3 of 220 (1%) | no knock to find |
+| clear noon, nothing wrong | four fixes | 1 of 5 | 3 of 220 (1%) | no knock to find |
 | camera turned by 0.5° half-way | before | 3 of 5 | 24 of 100 (24%) | 2 of 5, after 246 m (56 to 436) |
-| camera turned by 0.5° half-way | after | 1 of 5 | 3 of 100 (3%) | 4 of 5, after 116 m (96 to 116) |
+| camera turned by 0.5° half-way | four fixes | 1 of 5 | 3 of 100 (3%) | 4 of 5, after 116 m (96 to 116) |
 | camera turned by 1° half-way | before | 3 of 5 | 24 of 100 (24%) | 2 of 5, after 66 m (56 to 76) |
-| camera turned by 1° half-way | after | 0 of 5 | 2 of 100 (2%) | 5 of 5, after 116 m (36 to 116) |
+| camera turned by 1° half-way | four fixes | 0 of 5 | 2 of 100 (2%) | 5 of 5, after 116 m (36 to 116) |
 | night, nothing wrong | before | 3 of 5 | 17 of 220 (8%) | no knock to find |
-| night, nothing wrong | after | 1 of 5 | 3 of 220 (1%) | no knock to find |
+| night, nothing wrong | four fixes | 1 of 5 | 3 of 220 (1%) | no knock to find |
 | heavy rain, nothing wrong | before | 1 of 5 | 11 of 220 (5%) | no knock to find |
-| heavy rain, nothing wrong | after | 1 of 5 | 2 of 220 (1%) | no knock to find |
+| heavy rain, nothing wrong | four fixes | 1 of 5 | 2 of 220 (1%) | no knock to find |
