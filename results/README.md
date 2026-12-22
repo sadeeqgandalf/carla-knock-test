@@ -6,6 +6,65 @@ Written by `tools/summarise.py` from the CSV files in this folder. A window is t
 - four fixes: `--sweep cw --min-travel 1 --place boundary --min-agreement 5.5`
 - all six fixes: `--sweep cw --min-travel 1 --place beam --surroundings 15 --wide-gamma 0.9 --min-agreement 4`
 
+## Dress rehearsal for the third test
+
+The same runs on the ten drives of the second test, to try out the whole machinery. No blind test: these drives had been looked at when the repaired rules and the network were made. The numbers in brackets are the 95% range: the wider one of what comes out when whole drives are drawn at random again and again, and of the exact range for that few separate tries. A check counts as a second and a half on watch.
+
+|  | before | all six fixes | repaired rules | network |
+|---|---|---|---|---|
+| **Nothing is wrong.** False alarms | **8** in 5 minutes on watch | **2** in 4 minutes on watch | **0** in 4 minutes on watch | **0** in 4 minutes on watch |
+| that is, in ten minutes | **16.4** (4.3 to 32.3) | **4.6** (0.0 to 16.6) | **0.0** (0.0 to 8.5) | **0.0** (0.0 to 8.5) |
+| Drives with a false alarm | 4 of 10 | 2 of 10 | 0 of 10 | 0 of 10 |
+| Checks that read as knocked | 19.0% (5.7 to 36.5) | 4.0% (0.0 to 19.7) | 0.6% (0.0 to 15.3) | 0.0% (0.0 to 10.3) |
+| **The camera is 0.5° out**, in any direction. Checks that notice | 82% (67 to 92) | 95% (83 to 100) | 82% (67 to 93) | 78% (62 to 90) |
+| The same, without the turns that move the average dot by less than 5 pixels | 81% (65 to 92) | 97% (85 to 100) | 94% (80 to 100) | 88% (73 to 100) |
+| **The camera is 0.75° out**, in any direction. Checks that notice | 100% (92 to 100) | 100% (91 to 100) | 98% (87 to 100) | 98% (87 to 100) |
+| **The camera is 1° out**, in any direction. Checks that notice | 98% (88 to 100) | 100% (91 to 100) | 100% (91 to 100) | 100% (91 to 100) |
+| **The camera is 3° out**, in any direction. Checks that notice | 100% (92 to 100) | 100% (91 to 100) | 100% (91 to 100) | 100% (91 to 100) |
+| The camera is 1° out. Checks that correct it to within 0.3° | 80% (65 to 92) | 82% (63 to 100) | 82% (63 to 100) | 78% (60 to 93) |
+
+### Turned straight along one axis, by 2°
+
+| 2° exactly | before | all six fixes | repaired rules | network |
+|---|---|---|---|---|
+| left | 98% (88 to 100) | 68% (51 to 81) | 98% (87 to 100) | 100% (91 to 100) |
+| right | 100% (92 to 100) | 68% (51 to 81) | 98% (87 to 100) | 100% (91 to 100) |
+| up | 95% (85 to 100) | 62% (46 to 77) | 95% (83 to 100) | 100% (91 to 100) |
+| down | 100% (92 to 100) | 68% (51 to 81) | 100% (91 to 100) | 100% (91 to 100) |
+| tilted | 100% (92 to 100) | 95% (83 to 100) | 95% (83 to 100) | 100% (91 to 100) |
+
+### How many bad checks in a row before the light goes on
+
+| The light needs | before | all six fixes | repaired rules | network |
+|---|---|---|---|---|
+| 2 bad checks in a row | 16.4 false in ten minutes | 4.6 false in ten minutes | 0.0 false in ten minutes | 0.0 false in ten minutes |
+| 3 bad checks in a row | 14.4 false in ten minutes | 2.3 false in ten minutes | 0.0 false in ten minutes | 0.0 false in ten minutes |
+| 4 bad checks in a row | 10.3 false in ten minutes | 2.3 false in ten minutes | 0.0 false in ten minutes | 0.0 false in ten minutes |
+| 6 bad checks in a row | 4.1 false in ten minutes | 0.0 false in ten minutes | 0.0 false in ten minutes | 0.0 false in ten minutes |
+
+### Is the network's give or take true?
+
+| One photo, nothing wrong | it typically reads | inside its give or take, should be 68% | inside twice as much, should be 95% |
+|---|---|---|---|
+| up or down | 0.05° | 66% (49 to 79) | 93% (81 to 99) |
+| sideways | 0.06° | 68% (51 to 81) | 94% (81 to 99) |
+| tilt | 0.19° | 62% (44 to 75) | 94% (81 to 99) |
+
+### Drive by drive
+
+| drive | minutes | before | all six fixes | repaired rules | network |
+|---|---|---|---|---|---|
+| 2011_09_26 0059 | 0.6 | 0 of 21 bad | 0 of 17 bad | 0 of 17 bad | 0 of 17 bad |
+| 2011_09_26 0070 | 0.7 | **3 false**, 11 of 24 bad | **1 false**, 2 of 23 bad | 1 of 23 bad | 0 of 23 bad |
+| 2011_09_26 0084 | 0.6 | 1 of 21 bad | 0 of 16 bad | 0 of 16 bad | 0 of 16 bad |
+| 2011_09_26 0091 | 0.6 | **1 false**, 3 of 18 bad | 0 of 18 bad | 0 of 18 bad | 0 of 18 bad |
+| 2011_09_26 0093 | 0.7 | 0 of 25 bad | **1 false**, 5 of 24 bad | 0 of 24 bad | 0 of 24 bad |
+| 2011_09_26 0095 | 0.4 | 0 of 14 bad | 0 of 14 bad | 0 of 14 bad | 0 of 14 bad |
+| 2011_09_26 0096 | 0.8 | **2 false**, 13 of 27 bad | 0 of 23 bad | 0 of 23 bad | 0 of 23 bad |
+| 2011_09_26 0104 | 0.5 | 0 of 16 bad | 0 of 16 bad | 0 of 16 bad | 0 of 16 bad |
+| 2011_09_26 0106 | 0.4 | 0 of 11 bad | 0 of 7 bad | 0 of 7 bad | 0 of 7 bad |
+| 2011_09_29 0004 | 0.6 | **2 false**, 9 of 18 bad | 0 of 16 bad | 0 of 16 bad | 0 of 16 bad |
+
 ## Second blind test: ten KITTI drives
 
 |  | before | four fixes | all six fixes |

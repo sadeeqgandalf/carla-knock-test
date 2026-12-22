@@ -29,7 +29,9 @@ SECOND = {"folder": RESULTS / "blind2", "drives": "blind_drives_2.txt", "version
 # Four versions, counted in minutes on watch, every number with a range. Planned in knock/third_test.md, rehearsed on the drives of the second test.
 THIRD = {"folder": RESULTS / "blind3", "drives": "blind_drives_3.txt", "versions": ("old", "final", "repaired", "network")}
 REHEARSAL = {**THIRD, "folder": RESULTS / "rehearsal", "drives": "blind_drives_2.txt"}
-CHECK_S, HOPS = 1.5, 5  # one check is 5 scenes, 3 frames apart, at 10 frames a second; so 5 checks in a row share scenes
+# The three times the network practised. The last one drives the car.
+RUNS = {"first": "1. the dots turned", "second": "2. the photo turned", "third": "3. and practice like the job"}
+CHECK_S, HOPS, WINDOW = 1.5, 5, 25  # one check is 5 scenes, 3 frames apart, at 10 frames a second. It looks at the last 25, so 5 checks in a row share scenes
 
 
 # ---- reading
@@ -315,16 +317,33 @@ def lights(checks, in_a_row=2, clear=2):
     return starts, states
 
 
+def dots_off(turn, lens):
+    """How far a turn moves the average dot on the photo, in pixels. The same rule as dots_off_px() in C++."""
+    w = [math.radians(x) for x in turn]
+    a = math.sqrt(sum(x * x for x in w)) or 1e-12
+    s, c = math.sin(a) / a, (1 - math.cos(a)) / a ** 2
+    W = [[0, -w[2], w[1]], [w[2], 0, -w[0]], [-w[1], w[0], 0]]
+    R = [[(i == j) + s * W[i][j] + c * sum(W[i][k] * W[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    total = 0.0
+    for i in range(24):
+        for j in range(8):
+            d = [((i + 0.5) / 24 * lens["width"] - lens["cx"]) / lens["f"], ((j + 0.5) / 8 * lens["height"] - lens["cy"]) / lens["f"], 1]
+            p = [sum(R[r][k] * d[k] for k in range(3)) for r in range(3)]
+            total += (lens["f"] * (p[0] / p[2] - d[0])) ** 2 + (lens["f"] * (p[1] / p[2] - d[1])) ** 2
+    return math.sqrt(total / 192)
+
+
 def third(test):
     """The third blind test, and its rehearsal: four versions, every number for all minutes on watch and with a 95% range."""
     folder, versions, listed = test["folder"], test["versions"], ROOT / "knock" / test["drives"]
     drives = listed.read_text().split()
     if not (folder / "frames.json").exists():
         return None, {}
-    frames = json.loads((folder / "frames.json").read_text())
+    frames, lenses = (json.loads((folder / f).read_text()) for f in ("frames.json", "lenses.json"))
     pieces = {d: range((frames.get(d, 0) + 599) // 600) for d in drives}
     whole_minutes = {d: range(frames.get(d, 0) // 600) for d in drives}
     wanted = [folder / v / rest for v in versions for d in drives for rest in (f"{d}.csv", *(f"errors/{d}_{k:02d}.csv" for k in pieces[d]), *(f"knock{deg}/{d}_{k:02d}.csv" for deg in ("0.5", "1") for k in whole_minutes[d]))]
+    wanted += [folder / f"network/photos/{d}.csv" for d in drives if "network" in versions]
     if set(frames) != set(drives) or not all(f.exists() for f in wanted):
         return None, {}  # all or nothing: no peeking at half a test
     out = {"versions": versions, "drives": drives, "minutes": round(sum(frames[d] for d in drives) / 600, 1)}
@@ -341,6 +360,8 @@ def third(test):
         exact = lambda r, turn: abs(r["injected_deg"] - 2) < 0.01 and all(abs(r[f"inj_r{axis}"] - t) < 0.01 for axis, t in zip("xyz", turn))
         for deg in (0, 0.5, 0.75, 1, 3):
             one["errors"][deg] = share([(count(q := [r for r in errors[d] if r["injected_deg"] == deg], lambda r: r["exceeds"] > 0), len(q)) for d in drives])
+        matters = lambda d, r: r["injected_deg"] == 0.5 and dots_off([r[f"inj_r{a}"] for a in "xyz"], lenses[d[:10]]) >= math.radians(ALARM) * lenses[d[:10]]["f"]
+        one["half_that_matters"] = share([(count(q := [r for r in errors[d] if matters(d, r)], lambda r: r["exceeds"] > 0), len(q)) for d in drives])
         one["fixed"] = share([(count(q := [r for r in errors[d] if r["injected_deg"] == 1], lambda r: r["residual_deg"] <= 0.3), len(q)) for d in drives])
         for name, turn in along.items():
             one["straight"][name] = share([(count(q := [r for r in errors[d] if exact(r, turn)], lambda r: r["exceeds"] > 0), len(q)) for d in drives])
@@ -367,6 +388,8 @@ def third(test):
         one["each"] = {d: {"minutes": round(len(watch[d]) * CHECK_S / 60, 1), "alarms": len(lights(watch[d])[0]), "bad": count(watch[d], lambda r: r["exceeds"] > 0), "checks": len(watch[d]),
                            "line": [[r["time_s"], round(r["dots_px"], 1), int(r["exceeds"]), int(on)] for r, on in zip(watch[d], lights(watch[d])[1])]} for d in drives}
         out[v] = one
+    if "network" in versions:
+        out["inside"] = inside({d: rows(folder / f"network/photos/{d}.csv") for d in drives})
 
     def ranged(o, digits=0):
         return "n/a" if o is None else f"{100 * o['part'] / o['whole']:.{digits}f}% ({100 * o['low']:.{digits}f} to {100 * o['high']:.{digits}f})"
@@ -377,6 +400,8 @@ def third(test):
              ["Checks that read as knocked", *cells(lambda o: ranged(o["bad"], 1))]]
     for deg in (0.5, 0.75, 1, 3):
         lines.append([f"**The camera is {deg:g}° out**, in any direction. Checks that notice", *cells(lambda o: ranged(o["errors"][deg]))])
+        if deg == 0.5:
+            lines.append(["The same, without the turns that move the average dot by less than 5 pixels", *cells(lambda o: ranged(o["half_that_matters"]))])
     lines.append(["The camera is 1° out. Checks that correct it to within 0.3°", *cells(lambda o: ranged(o["fixed"]))])
     for deg in ("0.5", "1"):
         if any(out[v]["knocks"][deg][2]["whole"] for v in versions):
@@ -390,7 +415,25 @@ def third(test):
     for need in (2, 3, 4, 6):
         lines.append([f"{need} bad checks in a row", *cells(lambda o: f"{o['alarms'][need]['rate']:.1f} false in ten minutes" + "".join(f"; {deg}° found {percent(k['part'], k['whole'])}" + (f" after {k['delay_s']:.0f} s" if k["delay_s"] is not None else "") for deg in ("0.5", "1") if (k := o["knocks"][deg][need])["whole"]))])
     tables["patience"] = table(["The light needs", *head], lines)
+    if "inside" in out:
+        tables["inside"] = table(["One photo, nothing wrong", "it typically reads", "inside its give or take, should be 68%", "inside twice as much, should be 95%"],
+                                 [[axis, degrees(o["typical"]).lstrip("+"), ranged(o["one"]), ranged(o["two"])] for axis, o in out["inside"].items()])
     return out, tables
+
+
+def inside(photos):
+    """How often is the network's "give or take" true? With nothing wrong the right answer is zero, for every photo of every drive."""
+    out = {}
+    def sigma(r, k):
+        """How sure it is about axis k: the k-th diagonal of the inverse of `known`."""
+        m = [[r[f"known_{min(a, b)}{max(a, b)}"] for b in "xyz"] for a in "xyz"]
+        i, j = [x for x in range(3) if x != k]
+        whole = sum(m[0][a] * (m[1][(a + 1) % 3] * m[2][(a + 2) % 3] - m[1][(a + 2) % 3] * m[2][(a + 1) % 3]) for a in range(3))
+        return math.sqrt((m[i][i] * m[j][j] - m[i][j] ** 2) / whole)
+    for k, (axis, name) in enumerate((("rx", "up or down"), ("ry", "sideways"), ("rz", "tilt"))):
+        far = {d: [abs(r[axis]) / sigma(r, k) for r in q] for d, q in photos.items()}
+        out[name] = {"typical": median(abs(r[axis]) for q in photos.values() for r in q), **{word: share([(count(z, lambda x: x <= most), len(z)) for z in far.values()], WINDOW) for word, most in (("one", 1), ("two", 2))}}
+    return out
 
 
 def taken_away():
@@ -515,6 +558,97 @@ def picture(test, versions=("old", "final")):
                                          f'<rect width="{w}" height="{h}" rx="12" fill="#0f1112"/>' + "".join(out) + "</svg>\n")
 
 
+def whiskers(test, file):
+    """The third test at a glance: one dot per version, with its 95% range. Left, how often the light comes on for nothing. Right, how many checks notice half a degree."""
+    text = lambda x, y, words, extra="": f'<text x="{x:.0f}" y="{y:.0f}" {extra}>{words}</text>'
+    versions, soft = test["versions"], 'fill="#a9aeae"'
+    colour = {"old": "#ff8a5c", "final": "#a9aeae", "repaired": "#7fd6a4", "network": "#5cc8ff"}
+    false, half = {v: test[v]["alarms"][2] for v in versions}, {v: test[v]["half_that_matters"] for v in versions}
+    top, row, end = 112, 52, max(1, math.ceil(max(o["high"] for o in false.values()) / 5) * 5)
+    panels = ((210, 420, "False alarms in ten minutes", "nothing is wrong, so fewer is better", lambda v: v / end, [k * end / 5 for k in range(6)], {v: (o["rate"], o["low"], o["high"]) for v, o in false.items()}, lambda v: f"{v:.1f}", lambda v: f"{v:g}"),
+              (740, 340, "Checks that notice 0.5°", "where the dots miss by 5 pixels or more", lambda v: v, [0, 0.25, 0.5, 0.75, 1], {v: (o["part"] / o["whole"], o["low"], o["high"]) for v, o in half.items()}, lambda v: f"{100 * v:.0f}%", lambda v: f"{100 * v:.0f}%"))
+    low = top + len(versions) * row
+    out = [text(28, top + i * row + 22, LABEL[v], f'fill="{colour[v]}" font-weight="600"') for i, v in enumerate(versions)]
+    for left, wide, title, told, at, ticks, values, say, tick in panels:
+        out += [text(left, 40, title, 'font-size="22" font-weight="600" fill="#f3f1ec"'), text(left, 66, told, soft)]
+        for t in ticks:
+            x = left + wide * at(t)
+            out += [f'<line x1="{x:.0f}" x2="{x:.0f}" y1="{top - 14}" y2="{low - 8}" stroke="#2f3537"/>', text(x, low + 16, tick(t), f'text-anchor="middle" {soft}')]
+        for i, v in enumerate(versions):
+            y, (middle, a, b) = top + i * row + 16, values[v]
+            out += [f'<line x1="{left + wide * at(a):.1f}" x2="{left + wide * at(b):.1f}" y1="{y}" y2="{y}" stroke="{colour[v]}" stroke-width="5" stroke-linecap="round" opacity=".45"/>', f'<circle cx="{left + wide * at(middle):.1f}" cy="{y}" r="8" fill="{colour[v]}"/>',
+                    text(left + wide + 22, y + 6, say(middle), f'fill="{colour[v]}" font-weight="600"')]
+    h = low + 36
+    (ROOT / file).write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1170 {h}" font-family="Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-size="17" fill="#f3f1ec"><rect width="1170" height="{h}" rx="12" fill="#0f1112"/>' + "".join(out) + "</svg>\n")
+
+
+# ---- the network, on the ten roads that are for choosing and comparing
+
+def slope(x, y):
+    """The share of x that y shows, as a straight line through both."""
+    a, b = sum(x) / len(x), sum(y) / len(y)
+    return sum((p - a) * (q - b) for p, q in zip(x, y)) / sum((p - a) ** 2 for p in x)
+
+
+def words(path, but=("knock", "road", "frame", "shown")):
+    return [{k: (v if k in but else float(v)) for k, v in r.items()} for r in csv.DictReader(open(path))]
+
+
+def learned():
+    """The exam and the cheating test of each network, and what the way into the car cost."""
+    folder, runs = RESULTS / "net", [r for r in RUNS if (RESULTS / f"net/exam_{r}.csv").exists() and (RESULTS / f"net/cheat_{r}.csv").exists()]
+    if not runs:
+        return None, {}
+    exams, cheats = {r: words(folder / f"exam_{r}.csv") for r in runs}, {r: words(folder / f"cheat_{r}.csv") for r in runs}
+    out = {"runs": runs, "exam": {r: {k: [count(q := [x for x in exams[r] if x["knock"] == k], lambda x: x["bad"] > 0), len(q)] for k in dict.fromkeys(x["knock"] for x in exams[r])} for r in runs}, "cheat": {}}
+    for r in runs:
+        out["cheat"][r] = {}
+        for shown in dict.fromkeys(x["shown"] for x in cheats[r]):
+            q = [x for x in cheats[r] if x["shown"] == shown]
+            out["cheat"][r][shown] = {"reads": {name: 100 * slope([x[f"true_{a}"] for x in q], [x[f"says_{a}"] for x in q]) for name, a in (("up or down", "rx"), ("sideways", "ry"), ("tilt", "rz"))},
+                                      "off": median(math.dist([x[f"true_{a}"] for a in ("rx", "ry", "rz")], [x[f"says_{a}"] for a in ("rx", "ry", "rz")]) for x in q),
+                                      "says": median(x["give_or_take_rx"] for x in q)}
+    out["black"] = {r: [[round(-x["true_rx"], 2), round(-x["says_rx"], 2)] for x in cheats[r] if x["shown"] == "black photo"] for r in dict.fromkeys((runs[0], runs[-1]))}   # up is up
+    tables, name = {}, lambda k: "Nothing is wrong" if k == "nothing wrong" else f"Turned {k.split()[0]}° to the {k.split()[1]}" if k.split()[1] in ("left", "right") else f"Tilted by {k.split()[0]}°" if k.split()[1] == "tilt" else f"Turned {k.split()[0]}° {k.split()[1]}"
+    order = ["nothing wrong", *(f"{deg} {way}" for deg in ("0.5", "1", "2") for way in ("left", "right", "up", "down", "tilt"))]
+    tables["exam"] = table(["Checks that say “knocked”", *(RUNS[r] for r in runs)], [[name(k), *(of(*out["exam"][r][k]) for r in runs)] for k in order if k in out["exam"][runs[0]]])
+    tell = lambda c: f"reads {abs(c['reads']['up or down']):.0f}% of the turn, says ±{c['says']:.1f}°"
+    tables["cheat"] = table(["What it gets to see", *(RUNS[r] for r in runs)], [[f"{label}", *(tell(out["cheat"][r][k]) for r in runs)] for label, k in (("Everything", "everything"), ("A black photo", "black photo"), ("The photo of another road", "wrong photo")) if k in out["cheat"][runs[0]]])
+    if (folder / "widths.json").exists():
+        out["widths"] = w = json.loads((folder / "widths.json").read_text())
+        some = lambda name: [f"{100 * w[name][k]:.0f}" for k in (1, 3)]
+        tables["widths"] = table(["Of 100 true answers, so many lie", "should be", "roads it practised on", "new roads", f"new roads, all widths × {w['stretch']:.2f}"],
+                                 [[label, *cells] for label, *cells in zip(("inside its give or take", "inside twice as much"), *map(some, ("should", "practised", "before", "after")))])
+    if (folder / "same.json").exists() and (folder / "time_int8.txt").exists():
+        clock = lambda f: {k: [float(x) for x in re.findall(r"([\d.]+) ms", line)] for k, line in re.findall(r"^(read and draw|network): (.*)$", (folder / f).read_text(), re.M)}
+        out["same"], out["time"] = json.loads((folder / "same.json").read_text()), {k: clock(f"time_{k}.txt") for k in ("float", "int8")}
+        weight, same = {k: b / 1e6 for k, b in out["same"]["bytes"].items()}, out["same"]["drives"]
+        tables["car"] = table(["", "32 bits", "8 bits"], [["Size", *(f"{weight[k]:.1f} MB" for k in ("float", "int8"))],
+                                                          ["The network for one photo, typical", *(f"{out['time'][k]['network'][0]:.0f} ms" for k in ("float", "int8"))], ["The slowest in a hundred", *(f"{out['time'][k]['network'][1]:.0f} ms" for k in ("float", "int8"))],
+                                                          *([f"Away from PyTorch's answer, typical ({d.replace('_drive_', ' ')}, {s['int8']['photos']} photos)", *(f"{s[k]['typical_deg']:.3f}°" for k in ("float", "int8"))] for d, s in same.items())])
+    return out, tables
+
+
+def caught(cheats=("first", "third")):
+    """What two networks read off a black photo, as one SVG."""
+    if not all((RESULTS / f"net/cheat_{r}.csv").exists() for r in cheats):
+        return
+    text = lambda x, y, words, extra="": f'<text x="{x:.0f}" y="{y:.0f}" {extra}>{words}</text>'
+    out, wide, high, look = [], 460, 300, (("The first network", "#ff8a5c"), ("The one we use", "#5cc8ff"))
+    for i, (r, (title, colour)) in enumerate(zip(cheats, look)):
+        q = [(-x["true_rx"], -x["says_rx"]) for x in words(RESULTS / f"net/cheat_{r}.csv") if x["shown"] == "black photo"]     # up is up
+        left, top = 80 + i * 590, 100
+        x, y = lambda v: left + (v + 3.6) / 7.2 * wide, lambda v: top + (3.6 - v) / 7.2 * high
+        out += [text(left, 40, title, 'font-size="24" font-weight="600" fill="#f3f1ec"'), text(left, 68, f"reads {abs(100 * slope(*zip(*q))):.0f}% of the turn off a black photo", f'fill="{colour}"')]
+        for v in (-3, 0, 3):
+            word = lambda v: f"{abs(v)}° {'up' if v > 0 else 'down'}" if v else "0°"
+            out += [f'<line x1="{left}" x2="{left + wide}" y1="{y(v):.0f}" y2="{y(v):.0f}" stroke="#2f3537"/>', text(left - 10, y(v) + 5, word(v), 'text-anchor="end" fill="#a9aeae"'), text(x(v), top + high + 26, word(v), 'text-anchor="middle" fill="#a9aeae"')]
+        out += [f'<line x1="{x(-3.4):.0f}" y1="{y(-3.4):.0f}" x2="{x(3.4):.0f}" y2="{y(3.4):.0f}" stroke="#a9aeae" stroke-width="2" stroke-dasharray="6 6"/>', text(x(2.2) - 12, y(2.2), "if it knew", 'text-anchor="end" fill="#a9aeae"')]
+        out += [f'<circle cx="{x(true):.1f}" cy="{y(max(-3.5, min(3.5, says))):.1f}" r="2.6" fill="{colour}" opacity=".7"/>' for true, says in q]
+        out.append(text(left + wide / 2, top + high + 52, "how far the camera is really turned", 'text-anchor="middle" fill="#a9aeae"'))
+    (ROOT / "docs/cheat.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 470" font-family="Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f3f1ec"><rect width="1160" height="470" rx="12" fill="#0f1112"/>' + "".join(out) + "</svg>\n")
+
+
 def causes(speed, wall, place_count, vote, away):
     """The README's short version: what fools the monitor, what showed it, and what fixes it."""
     rec, cor = speed["middle"]["recorded"], speed["middle"]["corrected"]
@@ -563,17 +697,26 @@ def main():
     second, second_tables = blind(SECOND)
     rehearsed, rehearsed_tables = third(REHEARSAL)
     last, last_tables = third(THIRD)
-    (ROOT / "docs/data/results.json").write_text(json.dumps({"speed": speed, "places": place_count, "walls": wall, "agreement": vote, "knocks": knock, "blind": first, "blind2": second, "rehearsal": rehearsed, "blind3": last, "big": large, "straight": along,
+    net, net_tables = learned()
+    (ROOT / "docs/data/results.json").write_text(json.dumps({"speed": speed, "places": place_count, "walls": wall, "agreement": vote, "knocks": knock, "blind": first, "blind2": second, "rehearsal": rehearsed, "blind3": last, "network": net, "big": large, "straight": along,
                                                                "lasers": away and {"drives": away["all"]["drives"], "without": away["no lasers"], "with": away["all"]}}))
 
     text = ["# Every result\n", "Written by `tools/summarise.py` from the CSV files in this folder. A window is the 25 scenes that one check looks at.\n",
             f"- before: the first monitor's own settings\n- four fixes: `{SETTINGS.read_text().strip()}`" + (f"\n- all six fixes: `{FINAL.read_text().strip()}`" if FINAL.exists() else "") + "\n"]
-    names = {"main": "", "straight": "### Turned straight along one axis, by 2°\n", "patience": "### How many bad checks in a row before the light goes on\n", "each": "### Drive by drive\n"}
+    names = {"main": "", "straight": "### Turned straight along one axis, by 2°\n", "patience": "### How many bad checks in a row before the light goes on\n", "inside": "### Is the network's give or take true?\n", "each": "### Drive by drive\n"}
     ranges = "The numbers in brackets are the 95% range: the wider one of what comes out when whole drives are drawn at random again and again, and of the exact range for that few separate tries. A check counts as a second and a half on watch."
+    if net:
+        caught()
+        best, log = net["runs"][-1], [json.loads((RESULTS / f"net/practice_{r}.json").read_text()) for r in net["runs"]]
+        facts = f"{log[-1]['weights'] / 1e6:.1f} million weights, {sum(o['minutes'] for o in log[1:]):.0f} minutes of practice on a laptop's graphics chip, {log[-1]['photos']:,} photos, and nobody labelled one of them."
+        if "time" in net:
+            spent = net["time"]["int8"]
+            facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
+        fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "tilt": f"{net['cheat'][best]['everything']['reads']['tilt']:.0f}% of it"})
     if last:
-        text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", *(x for k in names for x in (names[k], last_tables[k]) if x)]
+        text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x)]
     if rehearsed:
-        text += ["## Dress rehearsal for the third test\n", f"The same runs on the ten drives of the second test, to try out the whole machinery. No blind test: these drives had been looked at when the repaired rules and the network were made. {'' if last else ranges}\n", *(x for k in names for x in (names[k], rehearsed_tables[k]) if x)]
+        text += ["## Dress rehearsal for the third test\n", f"The same runs on the ten drives of the second test, to try out the whole machinery. No blind test: these drives had been looked at when the repaired rules and the network were made. {'' if last else ranges}\n", *(x for k in names if k in rehearsed_tables for x in (names[k], rehearsed_tables[k]) if x)]
     if second:
         text += ["## Second blind test: ten KITTI drives\n", *second_tables]
         if left_over():
@@ -599,12 +742,10 @@ def main():
     (RESULTS / "README.md").write_text("\n".join(text))
     if second:
         picture(second)
-        was, now = (first["knocks"][v]["1"] for v in VERSIONS)
-        told = f"The first came after four fixes, on fifteen other drives. False alarms fell from {first['alarms']['old']} drives to {first['alarms']['new']}. The price is road: after a 1° knock half-way, the alarm followed on {now['found']} of {now['quiet']} quiet drives, down from {was['found']} of {was['quiet']}, because {now['quiet'] - now['could_fill']} of them ended before the monitor had 25 new scenes. The false alarms that were left there led to the last two fixes."
         cone = f"In one scan from each of the {sits['KITTI']['scans']} real drives seen by then, all {sits['KITTI']['fit']:,} lasers fit such a line to within {sits['KITTI']['worst_mm']:.0f} mm."
-        alarms, misread, late = second["alarms"], {v: percent(*c) for v, c in second["checks"].items()}, second["knocks"]["final"]["1"]
-        short = (f"**Better, not solved.** On roads it had never seen, false alarms went from {alarms['old']} drives to {alarms['final']}, and healthy checks that read as knocked from {misread['old']} to {misread['final']}. Real knocks are still noticed: "
-                 f"{percent(*second['errors']['final']['1'])} of checks see one of 1°, and when it came half-way down the road, the alarm followed on {late['found']} of the {late['quiet']} drives that had been quiet. Ten drives are few, so the checks say more than the drives. What still fools it is [further down](#what-it-still-cant-do).")
+        alarms, misread = second["alarms"], {v: percent(*c) for v, c in second["checks"].items()}
+        short = (f"Each version was frozen before it saw the roads it was tested on. In the first test, after four fixes, false alarms fell from {first['alarms']['old']} to {first['alarms']['new']} of {len(first['drives'])} roads. In the second, after all six, from {alarms['old']} to {alarms['final']} of {len(second['drives'])}. "
+                 "Too few roads to be sure, hence the third test above, with four times as much driving.")
         shares = {v: [100 * large[f"{v} {deg}"][0] / large[f"{v} {deg}"][2] for deg in (2, 3, 5, 10)] for v in ("old", "final")}
         span = {v: f"{min(s):.0f}% to {max(s):.0f}%" for v, s in shares.items()}
         price = f"There is a price: on the 27 real drives seen by then, {span['final']} of checks notice a knock of 2° to 10° in a random direction. With the first monitor it was {span['old']}."
@@ -612,7 +753,14 @@ def main():
             seen = {v: [100 * along[v][k][0] / along[v][k][1] for k in ("left", "right", "up", "down")] for v in ("old", "final", "repaired")}
             price += (f" Turned straight left, right, up or down by 2°, the camera slips past far more often: only {min(seen['final']):.0f}% to {max(seen['final']):.0f}% of checks notice. Kerbs and roofs slide along themselves in a sideways turn, posts when it turns up or down, "
                       f"so half of the edges still fit. Looking further away at every check brings that back to {min(seen['repaired']):.0f}% to {max(seen['repaired']):.0f}% (`--look-further always`).")
-        fill(ROOT / "README.md", {"short": short, "big": price, "blind": second_tables[0], "first": told, "cone": cone, "causes": causes(speed, wall, place_count, vote, away)})
+        if last:
+            whiskers(last, "docs/third.svg")
+            rates, half = {v: f"{last[v]['alarms'][2]['rate']:.1f}" for v in last["versions"]}, {v: percent(last[v]["half_that_matters"]["part"], last[v]["half_that_matters"]["whole"]) for v in last["versions"]}
+            news = (f"Four versions drove {len(last['drives'])} roads that none of them had seen, {last['minutes']:.0f} minutes in all. Nothing was wrong with the camera. In ten minutes on watch, the first version switched the light on {rates['old']} times, the one with six fixes {rates['final']} times, the repaired rules {rates['repaired']} times and the network {rates['network']} times. "
+                    f"Then I turned the camera by half a degree. Where that moves the average dot by 5 pixels or more, the first version noticed in {half['old']} of its checks, the one with six fixes in {half['final']}, the repaired rules in {half['repaired']} and the network in {half['network']}.\n\n![Four versions, one dot each with its range](docs/third.svg)\n")
+        else:
+            news = "The third blind test has been planned, and is not finished. Until then: [the first two](results/README.md).\n"
+        fill(ROOT / "README.md", {"last": news, "lasttable": last_tables["main"] if last else "", "short": short, "big": price, "cone": cone, "causes": causes(speed, wall, place_count, vote, away)})
         fill(ROOT / "docs/index.html", {"result": f'  <p class="result">My monitor is there to warn when the camera gets knocked. It cried wolf, and a simulator showed me why. On ten real roads it had never seen, false alarms went from <b>{alarms["old"]}</b> to <b>{alarms["final"]}</b>, and wrong readings from <b>{misread["old"]}</b> of checks to <b>{misread["final"]}</b>.</p>\n'})
     print((RESULTS / "README.md").read_text())
 

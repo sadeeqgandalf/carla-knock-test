@@ -194,21 +194,33 @@ def straight(data, out):
 MINUTE = 600   # frames, at ten a second
 
 
-def third(data, out, drives):
+def lens(day):
+    """The left colour camera of that day: focal length, middle and size of its photo, all in pixels."""
+    lines = dict(line.split(":", 1) for line in (day / "calib_cam_to_cam.txt").read_text().splitlines() if ":" in line)
+    P, size = ([float(x) for x in lines[k].split()] for k in ("P_rect_02", "S_rect_02"))
+    return {"f": P[0], "cx": P[2], "cy": P[6], "width": size[0], "height": size[1]}
+
+
+def third(data, out, drives, only):
     """The third blind test. Every version gets the same roads, the same errors and the same knocks."""
     out.mkdir(parents=True, exist_ok=True)
-    versions = {"old": [], **{name: settings(name) for name in ("final", "repaired", "network")}}
-    known = out / "frames.json"
-    frames = json.loads(known.read_text()) if known.exists() else {}
+    versions = {name: settings(name) if name != "old" else [] for name in only}
+    known, seen_by = out / "frames.json", out / "lenses.json"
+    frames, lenses = (json.loads(f.read_text()) if f.exists() else {} for f in (known, seen_by))
     for name, options in versions.items():
         (out / f"{name}_settings.txt").write_text(" ".join(options) + "\n")
     for drive in drives:
         folder, own = kitti_drive(data, drive), int(drive[8:10]) * 10000 + int(drive[-4:])   # a number of its own, so that chance repeats itself
         n = frames[drive] = len(list((folder[1] / "velodyne_points/data").glob("*.bin")))
         known.write_text(json.dumps(frames, indent=1, sort_keys=True) + "\n")
+        lenses[drive[:10]] = lens(folder[1].parent)
+        seen_by.write_text(json.dumps(lenses, indent=1, sort_keys=True) + "\n")
         for name, options in versions.items():
-            watch = "network" if name == "network" else "monitor"
-            run(watch, *folder, *options, out=out / f"{name}/{drive}.csv")   # from start to end, nothing wrong
+            watch, every = "network" if name == "network" else "monitor", []
+            if watch == "network":   # every single answer, to see whether "give or take" holds on new roads
+                (out / "network/photos").mkdir(parents=True, exist_ok=True)
+                every = ["--photos", out / f"network/photos/{drive}.csv"]
+            run(watch, *folder, *options, *every, out=out / f"{name}/{drive}.csv")   # from start to end, nothing wrong
             for k in range((n + MINUTE - 1) // MINUTE):
                 minute = [*folder, *options, "--first", k * MINUTE, "--until", (k + 1) * MINUTE, "--seed", own * 100 + k]
                 # Errors added to windows that share no scene: four in random directions, then what is wrong once the camera
@@ -246,14 +258,17 @@ if __name__ == "__main__":
     ap.add_argument("--towns", nargs="*", default=TOWNS)
     ap.add_argument("--drives", nargs="*", default=[])
     ap.add_argument("--final", action="store_true", help="run knock/final_settings.txt as well")
+    ap.add_argument("--versions", nargs="*", default=["old", "final", "repaired", "network"], help="for the third test")
     ap.add_argument("--jobs", type=int, default=1)
     a = ap.parse_args()
     if a.what in ("causes", "fixed", "final"):
         {"causes": causes, "fixed": fixed, "final": final}[a.what](a.data, a.out, a.towns)
     elif a.what == "kitti":
         kitti(a.data, a.out, a.drives, a.final)
-    elif a.what in ("why", "third"):
-        {"why": why, "third": third}[a.what](a.data, a.out, a.drives)
+    elif a.what == "why":
+        why(a.data, a.out, a.drives)
+    elif a.what == "third":
+        third(a.data, a.out, a.drives, a.versions)
     else:
         {"studied": studied, "dev": dev, "surroundings": surroundings, "lasers": lasers, "large": large, "straight": straight}[a.what](a.data, a.out)
     with ThreadPoolExecutor(a.jobs) as pool:
