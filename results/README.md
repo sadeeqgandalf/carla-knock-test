@@ -6,9 +6,107 @@ Written by `tools/summarise.py` from the CSV files in this folder. A window is t
 - four fixes: `--sweep cw --min-travel 1 --place boundary --min-agreement 5.5`
 - all six fixes: `--sweep cw --min-travel 1 --place beam --surroundings 15 --wide-gamma 0.9 --min-agreement 4`
 
+## Third blind test: 19 KITTI drives, 52 minutes
+
+Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. The numbers in brackets are the 95% range: the wider one of what comes out when whole drives are drawn at random again and again, and of the exact range for that few separate tries. A check counts as a second and a half on watch.
+
+|  | first version | all six fixes | repaired rules | network |
+|---|---|---|---|---|
+| **Nothing is wrong.** False alarms | **31** in 50 minutes on watch | **2** in 47 minutes on watch | **2** in 47 minutes on watch | **2** in 47 minutes on watch |
+| that is, in ten minutes | **6.2** (3.7 to 10.2) | **0.4** (0.0 to 1.5) | **0.4** (0.0 to 1.5) | **0.4** (0.0 to 1.5) |
+| Drives with a false alarm | 15 of 19 | 2 of 19 | 2 of 19 | 2 of 19 |
+| Checks that read as knocked | 9.5% (5.0 to 17.3) | 0.9% (0.1 to 2.7) | 0.6% (0.0 to 2.3) | 0.5% (0.0 to 1.9) |
+| **The camera is 0.5° out**, in any direction. Checks that notice | 88% (85 to 91) | 95% (91 to 97) | 76% (72 to 80) | 72% (67 to 76) |
+| The same, without the turns that move the average dot by less than 5 pixels | 88% (84 to 91) | 96% (92 to 99) | 94% (90 to 97) | 86% (81 to 90) |
+| **The camera is 0.75° out**, in any direction. Checks that notice | 100% (99 to 100) | 99% (98 to 100) | 97% (95 to 99) | 95% (92 to 97) |
+| **The camera is 1° out**, in any direction. Checks that notice | 99% (97 to 100) | 99% (98 to 100) | 99% (98 to 100) | 100% (98 to 100) |
+| **The camera is 3° out**, in any direction. Checks that notice | 100% (99 to 100) | 98% (96 to 99) | 99% (98 to 100) | 100% (99 to 100) |
+| The camera is 1° out. Checks that correct it to within 0.3° | 82% (71 to 89) | 94% (89 to 97) | 94% (89 to 97) | 83% (72 to 90) |
+| **Knocked by 0.5°** in the middle of a minute. The alarm follows on | 32 of 32, 6.4 s later. 10 more were lit already | 41 of 42, 8.7 s later | 33 of 42, 8.7 s later | 35 of 42, 8.7 s later |
+| **Knocked by 1°** in the middle of a minute. The alarm follows on | 32 of 32, 5.7 s later. 10 more were lit already | 42 of 42, 7.2 s later | 42 of 42, 7.2 s later | 42 of 42, 5.7 s later |
+
+### Turned straight along one axis, by 2°
+
+| 2° exactly | first version | all six fixes | repaired rules | network |
+|---|---|---|---|---|
+| left | 99% (98 to 100) | 84% (79 to 89) | 99% (97 to 100) | 100% (99 to 100) |
+| right | 98% (96 to 99) | 82% (77 to 87) | 98% (96 to 99) | 100% (99 to 100) |
+| up | 99% (97 to 100) | 62% (52 to 71) | 93% (89 to 97) | 100% (99 to 100) |
+| down | 100% (98 to 100) | 79% (74 to 85) | 97% (94 to 99) | 100% (99 to 100) |
+| tilted | 99% (98 to 100) | 98% (96 to 99) | 99% (97 to 100) | 100% (98 to 100) |
+
+### How many bad checks in a row before the light goes on
+
+| The light needs | first version | all six fixes | repaired rules | network |
+|---|---|---|---|---|
+| 2 bad checks in a row | 6.2 false in ten minutes; 0.5° found 100% after 6 s; 1° found 100% after 6 s | 0.4 false in ten minutes; 0.5° found 98% after 9 s; 1° found 100% after 7 s | 0.4 false in ten minutes; 0.5° found 79% after 9 s; 1° found 100% after 7 s | 0.4 false in ten minutes; 0.5° found 83% after 9 s; 1° found 100% after 6 s |
+| 3 bad checks in a row | 4.4 false in ten minutes; 0.5° found 100% after 7 s; 1° found 100% after 7 s | 0.4 false in ten minutes; 0.5° found 98% after 10 s; 1° found 100% after 9 s | 0.2 false in ten minutes; 0.5° found 79% after 10 s; 1° found 100% after 9 s | 0.4 false in ten minutes; 0.5° found 74% after 10 s; 1° found 100% after 7 s |
+| 4 bad checks in a row | 3.0 false in ten minutes; 0.5° found 97% after 9 s; 1° found 100% after 9 s | 0.4 false in ten minutes; 0.5° found 98% after 12 s; 1° found 100% after 10 s | 0.2 false in ten minutes; 0.5° found 79% after 12 s; 1° found 100% after 10 s | 0.2 false in ten minutes; 0.5° found 69% after 12 s; 1° found 100% after 9 s |
+| 6 bad checks in a row | 1.6 false in ten minutes; 0.5° found 92% after 12 s; 1° found 100% after 12 s | 0.2 false in ten minutes; 0.5° found 90% after 15 s; 1° found 100% after 13 s | 0.2 false in ten minutes; 0.5° found 74% after 15 s; 1° found 100% after 14 s | 0.0 false in ten minutes; 0.5° found 64% after 15 s; 1° found 100% after 12 s |
+
+### Is the network's give or take true?
+
+| One photo, nothing wrong | it typically reads | inside its give or take, should be 68% | inside twice as much, should be 95% |
+|---|---|---|---|
+| up or down | 0.07° | 57% (52 to 62) | 87% (84 to 90) |
+| sideways | 0.06° | 68% (63 to 72) | 94% (91 to 96) |
+| tilt | 0.19° | 68% (63 to 73) | 94% (92 to 96) |
+
+| A whole check of 25 photos, nothing wrong | inside its give or take, should be 68% | inside twice as much, should be 95% |
+|---|---|---|
+| as the network says it | 26% (22 to 31) | 49% (44 to 54) |
+| 3.42 times as wide | 71% (66 to 76) | 95% (92 to 97) |
+
+### Do both lean the same way on the same day?
+
+| Nothing is wrong. Read as turned to the right by, on average | drives | repaired rules | network |
+|---|---|---|---|
+| 2011-09-26 | 8 | +0.07°, 8 of 8 to the right | +0.04°, 7 of 8 to the right |
+| 2011-09-29 | 1 | +0.04°, 1 of 1 to the right | −0.01°, 0 of 1 to the right |
+| 2011-09-30 | 6 | 0.00°, 3 of 6 to the right | −0.03°, 0 of 6 to the right |
+| 2011-10-03 | 4 | +0.03°, 4 of 4 to the right | +0.01°, 2 of 4 to the right |
+
+### Drive by drive
+
+| drive | minutes | first version | all six fixes | repaired rules | network |
+|---|---|---|---|---|---|
+| 2011_09_26 0022 | 1.3 | **2 false**, 8 of 49 bad | 1 of 46 bad | 0 of 46 bad | 0 of 46 bad |
+| 2011_09_26 0036 | 1.3 | **4 false**, 19 of 49 bad | 0 of 47 bad | 0 of 47 bad | **1 false**, 3 of 47 bad |
+| 2011_09_26 0061 | 1.2 | **1 false**, 7 of 43 bad | 0 of 41 bad | 0 of 41 bad | 0 of 41 bad |
+| 2011_09_26 0064 | 0.9 | 0 of 34 bad | 0 of 33 bad | 0 of 33 bad | 0 of 33 bad |
+| 2011_09_26 0086 | 1.2 | **3 false**, 12 of 43 bad | 0 of 32 bad | 0 of 32 bad | **1 false**, 5 of 32 bad |
+| 2011_09_26 0087 | 1.2 | **1 false**, 4 of 44 bad | 2 of 37 bad | 0 of 37 bad | 1 of 37 bad |
+| 2011_09_26 0101 | 1.6 | **1 false**, 4 of 58 bad | 0 of 52 bad | **1 false**, 2 of 52 bad | 0 of 52 bad |
+| 2011_09_26 0117 | 1.1 | **1 false**, 3 of 40 bad | 0 of 35 bad | 0 of 35 bad | 0 of 35 bad |
+| 2011_09_29 0071 | 1.8 | 0 of 66 bad | 0 of 33 bad | 0 of 33 bad | 0 of 33 bad |
+| 2011_09_30 0018 | 4.6 | 1 of 180 bad | 0 of 172 bad | 0 of 172 bad | 0 of 172 bad |
+| 2011_09_30 0020 | 1.8 | **1 false**, 7 of 69 bad | 0 of 69 bad | 0 of 69 bad | 0 of 69 bad |
+| 2011_09_30 0027 | 1.8 | **1 false**, 6 of 69 bad | 0 of 59 bad | 0 of 59 bad | 0 of 59 bad |
+| 2011_09_30 0028 | 8.6 | **2 false**, 8 of 341 bad | **1 false**, 4 of 330 bad | 0 of 330 bad | 0 of 330 bad |
+| 2011_09_30 0033 | 2.7 | **2 false**, 17 of 102 bad | 0 of 102 bad | 0 of 102 bad | 0 of 102 bad |
+| 2011_09_30 0034 | 2.0 | 1 of 77 bad | 0 of 69 bad | 0 of 69 bad | 1 of 69 bad |
+| 2011_10_03 0027 | 7.6 | **1 false**, 2 of 299 bad | 0 of 293 bad | 0 of 293 bad | 0 of 293 bad |
+| 2011_10_03 0034 | 7.8 | **6 false**, 29 of 307 bad | 1 of 306 bad | 1 of 306 bad | 0 of 306 bad |
+| 2011_10_03 0042 | 1.9 | **3 false**, 44 of 74 bad | **1 false**, 9 of 74 bad | **1 false**, 9 of 74 bad | 0 of 74 bad |
+| 2011_10_03 0047 | 1.4 | **2 false**, 17 of 51 bad | 0 of 47 bad | 0 of 47 bad | 0 of 47 bad |
+
+### With the bar at other heights
+
+Worked out after the results were read. 5 pixels is the height that was tested.
+
+| The bar | repaired rules | network | both have to say so |
+|---|---|---|---|
+| 3 pixels | 5 false alarms, notices 100% | 20 false alarms, notices 99% | 2 false alarms, notices 99% |
+| 3.5 pixels | 3 false alarms, notices 100% | 12 false alarms, notices 98% | 1 false alarm, notices 98% |
+| 4 pixels | 2 false alarms, notices 100% | 9 false alarms, notices 96% | 1 false alarm, notices 96% |
+| 4.5 pixels | 2 false alarms, notices 98% | 4 false alarms, notices 93% | 0 false alarms, notices 92% |
+| **5 pixels**, as tested | 2 false alarms, notices 94% | 2 false alarms, notices 86% | 0 false alarms, notices 85% |
+| 5.5 pixels | 2 false alarms, notices 84% | 1 false alarm, notices 75% | 0 false alarms, notices 68% |
+| 6 pixels | 2 false alarms, notices 71% | 1 false alarm, notices 60% | 0 false alarms, notices 52% |
+
 ## Dress rehearsal for the third test
 
-The same runs on the ten drives of the second test, to try out the whole machinery. No blind test: these drives had been looked at when the repaired rules and the network were made. The numbers in brackets are the 95% range: the wider one of what comes out when whole drives are drawn at random again and again, and of the exact range for that few separate tries. A check counts as a second and a half on watch.
+The same runs on the ten drives of the second test, to try out the whole machinery. No blind test: these drives had been looked at when the repaired rules and the network were made. 
 
 |  | first version | all six fixes | repaired rules | network |
 |---|---|---|---|---|

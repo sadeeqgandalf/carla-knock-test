@@ -56,3 +56,21 @@ Nobody had opened a result by then. Nothing here changes a version or a run, onl
 12. **Do the rules and the network lean the same way?** With nothing wrong, both read every one of the nine known drives of 26 September as turned a little to the right, by 0.07° and 0.05° on average. The one drive of 29 September they do not. KITTI measured its sensors once for each day, so that day's measurement is the likely reason, and neither of the two monitors. If that is so, both should lean to the right again on the eight new drives of that day. It also means that the 3.42 of item 11 may not fit the eleven drives of other days.
 13. **Are the roads really new?** A drive that nobody has seen can still go down a street that somebody has. By GPS, 18 of the 19 drives never come within 20 metres of any street seen before, by the network or by us. One does for 1% of its photos. Counted by [overlap.py](overlap.py), drive by drive in [overlap.csv](../results/overlap.csv).
 14. **Knocks in the middle of a minute.** Such a minute counts only if the light is still off when the knock comes. So the totals differ from version to version, and we list how many minutes were lit already. Some knocks of 0.5° hardly move the dots, as in item 9.
+
+## How it came out
+
+All 656 runs were done on 22 December at 15:27. The raw results were committed at once, and read after that. Every number is on the [front page](../README.md#does-it-work-on-real-roads) and in [results/README.md](../results/README.md), and this is what the plan had asked:
+
+<!-- begin kept -->
+| Written down before | What came out |
+|---|---|
+| Do the repaired rules raise fewer false alarms than the first monitor? | Yes: 2 against 31. |
+| Is the network better than the repaired rules? | No. 2 false alarms against 2, and it notices 86% of the half-degree turns that matter, the rules 94%. |
+| Item 7: of 100 single photos, 68 lie inside the network's give or take | Sideways 68 and tilt 68, so yes. Up or down only 57. |
+| Item 11: a whole check needs a margin 3.42 times as wide | Yes. Then 71 of 100 lie inside, and 95 inside twice as much. Without it, 26. |
+| Item 12: both lean to the right on the eight drives of 26 September | They did: the rules on 8 of them, the network on 7. On the 11 other drives it was 8 and 2. |
+<!-- end kept -->
+
+From here on the 19 drives count as seen. What I found when I looked for the reasons is in [net/README.md](../net/README.md#why-the-rules-won). It was not planned, so it needs a new test.
+
+The sentence for "both raised the same number" had been missing. The prepared one would have said "0.0 fewer, and luck alone does that in 100 of 100 cases", so I added one that says it plainly.

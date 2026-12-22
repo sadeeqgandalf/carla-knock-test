@@ -17,7 +17,7 @@ header { padding-top: 40px; padding-bottom: 24px; }
 h1 { font-size: clamp(32px, 4.2vw, 56px); line-height: 1.06; letter-spacing: -0.02em; text-wrap: balance; }
 h2 { font-size: clamp(25px, 2.6vw, 34px); line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
 header p, .lead { font-size: 20px; color: var(--soft); max-width: 66ch; margin-top: 12px; text-wrap: pretty; }
-header p b { color: var(--text); }
+header p b, .lead b { color: var(--text); }
 .result { font-size: 20px; max-width: 66ch; margin-top: 12px; text-wrap: pretty; }
 .result b { color: var(--good); }
 .result b:nth-of-type(odd) { color: var(--turn); }

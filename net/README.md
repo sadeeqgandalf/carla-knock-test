@@ -100,8 +100,41 @@ Ten whole roads it never practised on, the same checks as the hand-made rules ge
 I chose between the networks on these ten roads, so they can't be the final word. That is the [third blind test](../knock/third_test.md), on 19 roads that neither the network nor I had seen. [check.py](check.py)
 
 <!-- begin blind -->
-The test is not finished yet.
+There it raised 2 false alarms in 47 minutes on watch. It noticed 243 of 281 turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).
 <!-- end blind -->
+
+## Why the rules won
+
+I had hoped for another answer, so I looked for the reason. None of this was planned before the test.
+
+<!-- begin moved -->
+**It reads a turn a little too small.** Of half a degree it sees 97% when the camera turns up or down, 92% when it turns sideways, and 93% of a tilt. So a turn just over the bar comes out just under it. The rules noticed 27 turns that the network missed, and it read 20 of those as 4 to 5 pixels.
+
+**Lowering the bar doesn't rescue it.** At 4.5 pixels it notices 93%, almost as many as the rules, but then it raises 4 false alarms instead of 2.
+
+![False alarms against turns noticed, with the bar at seven heights](../docs/bar.svg)
+
+<details>
+<summary>The same as a table</summary>
+
+| The bar | repaired rules | network | both have to say so |
+|---|---|---|---|
+| 3 pixels | 5 false alarms, notices 100% | 20 false alarms, notices 99% | 2 false alarms, notices 99% |
+| 3.5 pixels | 3 false alarms, notices 100% | 12 false alarms, notices 98% | 1 false alarm, notices 98% |
+| 4 pixels | 2 false alarms, notices 100% | 9 false alarms, notices 96% | 1 false alarm, notices 96% |
+| 4.5 pixels | 2 false alarms, notices 98% | 4 false alarms, notices 93% | 0 false alarms, notices 92% |
+| **5 pixels**, as tested | 2 false alarms, notices 94% | 2 false alarms, notices 86% | 0 false alarms, notices 85% |
+| 5.5 pixels | 2 false alarms, notices 84% | 1 false alarm, notices 75% | 0 false alarms, notices 68% |
+| 6 pixels | 2 false alarms, notices 71% | 1 false alarm, notices 60% | 0 false alarms, notices 52% |
+
+</details>
+
+**They never fail at the same moment.** Of 1,877 checks with nothing wrong, the rules got 12 wrong and the network 10, and not one was the same check. Each is weak where the other is strong:
+
+![Two places where the network raised a false alarm, and two where the rules did](../docs/failures.jpg)
+
+On the motorway everything runs along the road, so nothing tells the rules that the camera has turned sideways. The network got every check there right. Between hedges in glaring sun it was the other way round. If the light needed both of them, it would have stayed off on all 19 roads, and with the bar at 4.5 pixels it would still notice 92%. But I saw that after reading the results. So it's an idea for the next test, not a result of this one, and none against 2 is too few to tell apart anyway.
+<!-- end moved -->
 
 ## Would more roads help?
 
@@ -148,12 +181,15 @@ On the ten new roads, 25 photos were worth as much as 2.7 that make their own mi
 The answers stay as they are. What was wrong is how sure the sum is of itself, and one number repairs that too. With a clean lens it would change no check: <!-- begin clear -->even 3.42 times as wide, the margin of a whole check was 2.1 pixels at most on these ten roads, and "I can't tell" starts at 5<!-- end clear -->. Behind a dirty lens it matters, because there the margin decides. I found this while the blind test was running, so the tested program doesn't have the repair yet. The new roads show whether the number holds.
 
 <!-- begin promise -->
+On the 19 roads of the blind test, with nothing wrong, so many of 100 answers lay inside the give or take: up or down **57** (52 to 62), sideways **68** (63 to 72), tilt **68** (63 to 73). So for up or down it's still too sure of itself. Or KITTI's own calibration is a little off there. This count can't tell the two apart. 
+
+A whole check, 3.42 times as wide as it says: **71** of 100 (66 to 76), and 26 as it is. So that number held too. In brackets: the 95% range.
 <!-- end promise -->
 
 ### Is a part of the error KITTI's?
 
 <!-- begin lean -->
-With nothing wrong, the network read 9 of 9 roads of 26 September as turned a little to the right, by 0.05° on average. The rules, which work in a completely different way, read all 9 of them so, by 0.07°. The one road of another day neither of them did. KITTI measured its sensors once for each day. If that day's measurement was a little off, then those two are right and my label is wrong. The blind test has eight more roads of that day, and will show whether it happens again.
+With nothing wrong, the network read 9 of 9 roads of 26 September as turned a little to the right, by 0.05° on average. The rules, which work in a completely different way, read all 9 of them so, by 0.07°. The one road of another day neither of them did. KITTI measured its sensors once for each day. If that day's measurement was a little off, then those two are right and my label is wrong. The blind test had 8 more roads of that day, and the plan said what they should show: both leaning to the right again. They did. The network read 7 of them to the right, by 0.04° on average, the rules all 8, by 0.07°. On the 11 roads of other days it was −0.01° and 0.02°. So a part of what I count as error is probably not theirs.
 <!-- end lean -->
 
 ## Into the car

@@ -13,8 +13,6 @@
 <header>
   <h1>Has the camera been knocked?</h1>
   <p>A self-driving car draws its laser's dots on the camera's photo. If something knocks the camera by two degrees, the dots hang beside the things they hit, and nothing announces it. A small neural network sees it, and says how far the camera has turned. It runs right here, in your browser. <b>Knock the camera and see.</b></p>
-<!-- begin headline -->
-<!-- end headline -->
 </header>
 
 <main>
@@ -32,6 +30,9 @@
       <button id="live-cover" aria-pressed="false">Cover the lens</button>
     </div>
     <p class="note">Every white line is one patch's vote: from where its dots are to where it wants them. The more a vote weighs, the brighter the line. <span id="live-time"></span></p>
+<!-- begin headline -->
+    <p class="lead">On 19 real roads that nobody had looked at before, it raised <b>2 false alarms</b> in 47 minutes on watch, and noticed <b>86%</b> of the half-degree turns that put the average dot 5 pixels off or more. The rules I had written by hand raised 2 as well, and noticed <b>94%</b>. <a href="#third">How sure that is</a></p>
+<!-- end headline -->
   </section>
 
   <section class="wide">
@@ -63,13 +64,16 @@
       <figure><h3>The camera is half a degree out. How many checks notice?</h3><svg id="third-half" role="img" aria-label="Share of checks that notice half a degree for each of the four versions, with their ranges"></svg></figure>
     </div>
     <p class="note" id="third-note"></p>
+    <h3>They never failed at the same moment</h3>
+    <p class="lead" id="third-apart"></p>
+    <img class="inside" src="failures.jpg" width="1872" height="696" loading="lazy" alt="Four photos. The network raised a false alarm in a lane between hedges and wire fences in glaring sun, and on a sunny road behind a truck. The rules raised one on a motorway, where every edge runs along the road, and beside a bus that fills a third of the photo.">
   </section>
 
   <section class="wide part">
     <h2>The long way there</h2>
     <p class="lead">Before the network there was a monitor made of rules that I wrote by hand. It slides the dots a little each way and looks where they fit the edges in the photo best.</p>
 <!-- begin result -->
-    <p class="result">It cried wolf, and a simulator showed me why. On ten real roads it had never seen, false alarms went from <b>4</b> to <b>2</b>, and wrong readings from <b>19%</b> of checks to <b>4%</b>.</p>
+    <p class="result">It cried wolf, and a simulator showed me why. On 19 recorded drives that nobody had looked at, my first version raised <b>6.2</b> false alarms in ten minutes, the repaired one <b>0.4</b>.</p>
 <!-- end result -->
     <h3>Is the camera knocked, or is the car just fast?</h3>
     <p class="lead">When both sensors line up, the dots sit on the things they hit. Try each slider: speed looks a lot like damage.</p>

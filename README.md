@@ -2,7 +2,9 @@
 
 A self-driving car's camera gets knocked by one degree. Nothing announces it, but from then on the camera and the lidar, a spinning laser that measures distances, no longer agree on where things are. This is a warning light for that moment.
 
-A small neural network looks at the photo and at the laser's dots, and says how far the camera has been turned and how sure it is of that. It practised on recorded drives, and nobody labelled a single photo by hand. In the car it runs inside a C++ program, in 8 bits, and keeps up with the camera on two processor threads. Rules written by hand do the same job beside it, and both sit the same blind test.
+A small neural network looks at the photo and at the laser's dots, and says how far the camera has been turned and how sure it is of that. It practised on recorded drives, and nobody labelled a single photo by hand. In the car it runs inside a C++ program, in 8 bits, and keeps up with the camera on two processor threads. Rules written by hand do the same job beside it.
+
+I let both sit the same blind test, on 19 roads that nobody had looked at: <!-- begin outcome -->each raised 2 false alarms in 47 minutes, where my first version raised 31. The rules notice small knocks a little better: 94% of the half-degree turns that matter, against 86%.<!-- end outcome --> [Why the rules won](net/README.md#why-the-rules-won)
 
 *Built with PyTorch, ONNX Runtime, C++17 and the CARLA simulator. Tested on real drives from KITTI, with knocks made in software.*
 
@@ -17,10 +19,37 @@ A small neural network looks at the photo and at the laser's dots, and says how 
 ## Does it work on real roads?
 
 <!-- begin last -->
-The third blind test has been planned, and is not finished. Until then: [the first two](results/README.md).
+I ran four versions on 19 recorded drives from [KITTI](https://www.cvlibs.net/datasets/kitti/), a public dataset of drives around Karlsruhe, 52 minutes in all. Nobody had looked at these drives before. First nothing was wrong with the camera, so every alarm is a false one. Then I turned the camera by half a degree, in software, and counted how many checks notice.
+
+![Four versions, one dot each with its range](docs/third.svg)
+
+**Do the repaired rules cry wolf less often than my first version?** Yes. On the same roads the first version raised 5.8 more false alarms in ten minutes (3.4 to 9.6).
+
+**Is the network better than the repaired rules?** No. Both raised 2 false alarms in 47 minutes on watch, on different roads. It notices fewer turns of half a degree: 8 fewer of 100 (4 to 12).
 <!-- end last -->
 
 <!-- begin lasttable -->
+<details>
+<summary>Every number, with its range</summary>
+
+|  | first version | all six fixes | repaired rules | network |
+|---|---|---|---|---|
+| **Nothing is wrong.** False alarms | **31** in 50 minutes on watch | **2** in 47 minutes on watch | **2** in 47 minutes on watch | **2** in 47 minutes on watch |
+| that is, in ten minutes | **6.2** (3.7 to 10.2) | **0.4** (0.0 to 1.5) | **0.4** (0.0 to 1.5) | **0.4** (0.0 to 1.5) |
+| Drives with a false alarm | 15 of 19 | 2 of 19 | 2 of 19 | 2 of 19 |
+| Checks that read as knocked | 9.5% (5.0 to 17.3) | 0.9% (0.1 to 2.7) | 0.6% (0.0 to 2.3) | 0.5% (0.0 to 1.9) |
+| **The camera is 0.5° out**, in any direction. Checks that notice | 88% (85 to 91) | 95% (91 to 97) | 76% (72 to 80) | 72% (67 to 76) |
+| The same, without the turns that move the average dot by less than 5 pixels | 88% (84 to 91) | 96% (92 to 99) | 94% (90 to 97) | 86% (81 to 90) |
+| **The camera is 0.75° out**, in any direction. Checks that notice | 100% (99 to 100) | 99% (98 to 100) | 97% (95 to 99) | 95% (92 to 97) |
+| **The camera is 1° out**, in any direction. Checks that notice | 99% (97 to 100) | 99% (98 to 100) | 99% (98 to 100) | 100% (98 to 100) |
+| **The camera is 3° out**, in any direction. Checks that notice | 100% (99 to 100) | 98% (96 to 99) | 99% (98 to 100) | 100% (99 to 100) |
+| The camera is 1° out. Checks that correct it to within 0.3° | 82% (71 to 89) | 94% (89 to 97) | 94% (89 to 97) | 83% (72 to 90) |
+| **Knocked by 0.5°** in the middle of a minute. The alarm follows on | 32 of 32, 6.4 s later. 10 more were lit already | 41 of 42, 8.7 s later | 33 of 42, 8.7 s later | 35 of 42, 8.7 s later |
+| **Knocked by 1°** in the middle of a minute. The alarm follows on | 32 of 32, 5.7 s later. 10 more were lit already | 42 of 42, 7.2 s later | 42 of 42, 7.2 s later | 42 of 42, 5.7 s later |
+
+*In brackets: the range that fits the evidence, in 95 of 100 cases. A check compares the two sensors over 25 scenes, some 7.5 seconds of driving, and two bad ones in a row switch the light on. Of the 366 turns by half a degree, 85 are mostly a tilt and move the average dot by less than 5 pixels. The two newer versions are built to ignore those. In the last two rows a minute counts only if the light was still off when the knock came, so the totals differ, and a version that cries wolf a lot is spared its worst minutes. Some of those knocks hardly move the dots either.*
+
+</details>
 <!-- end lasttable -->
 
 [The plan](knock/third_test.md) was written before any of these drives was opened. Every table, drive by drive: [results/README.md](results/README.md).
@@ -87,6 +116,7 @@ The 1% at the end is from the 27 drives on which the settings were chosen, so it
 
 ## What it still can't do
 
+- **It still cries wolf too often.** Two false alarms in 47 minutes are two or three in an hour, and nobody trusts such a light for long. To show that it does better than one an hour takes about four hours without a false alarm.
 - **It has never felt a real knock.** The drives are real, but I turn the camera in software, by an angle I know. A real knock can also bend, shift or blur the camera.
 - **It waits for the car to move.** A knock on a parked car is only noticed once the car has driven some 20 metres.
 - **It needs the car's speed**, to take the car's own motion out of the lidar's scan. KITTI has a precise GPS unit for that. Wheel speeds would do, but I have not tried them.
