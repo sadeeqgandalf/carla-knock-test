@@ -1,0 +1,493 @@
+// cdm: command-line front end for the calibration drift monitor.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "cdm/experiments.hpp"
+#include "cdm/kitti.hpp"
+#include "cdm/monitor.hpp"
+#include "cdm/overlay.hpp"
+#include "cdm/search.hpp"
+#include "cdm/synthetic.hpp"
+
+namespace {
+
+using namespace cdm;
+
+/// "--key value" options following the sub-command.
+class Args {
+ public:
+  Args(int argc, char** argv) {
+    for (int i = 2; i < argc; ++i) {
+      const std::string token = argv[i];
+      if (token.rfind("--", 0) != 0) throw std::runtime_error("unexpected argument: " + token);
+      if (i + 1 >= argc) throw std::runtime_error("option " + token + " needs a value");
+      values_[token.substr(2)] = argv[++i];
+    }
+  }
+
+  bool has(const std::string& key) const { return values_.count(key) > 0; }
+
+  std::string str(const std::string& key) const {
+    const auto it = values_.find(key);
+    if (it == values_.end()) throw std::runtime_error("missing required option --" + key);
+    return it->second;
+  }
+  std::string str(const std::string& key, const std::string& fallback) const { return has(key) ? str(key) : fallback; }
+  double number(const std::string& key, double fallback) const { return has(key) ? std::stod(str(key)) : fallback; }
+  std::size_t count(const std::string& key, std::size_t fallback) const {
+    return has(key) ? static_cast<std::size_t>(std::stoul(str(key))) : fallback;
+  }
+
+  std::vector<double> list(const std::string& key, const std::vector<double>& fallback) const {
+    if (!has(key)) return fallback;
+    std::vector<double> out;
+    std::istringstream in(str(key));
+    std::string item;
+    while (std::getline(in, item, ',')) out.push_back(std::stod(item));
+    return out;
+  }
+
+  /// "rx,ry,rz[,tx,ty,tz]" in degrees and metres.
+  Vec6 offset(const std::string& key) const {
+    const std::vector<double> v = list(key, {});
+    if (v.empty()) return Vec6::Zero();
+    if (v.size() != 3 && v.size() != 6) throw std::runtime_error("--" + key + " takes 3 or 6 comma-separated numbers");
+    return make_offset(v[0], v[1], v[2], v.size() == 6 ? v[3] : 0.0, v.size() == 6 ? v[4] : 0.0,
+                       v.size() == 6 ? v[5] : 0.0);
+  }
+
+ private:
+  std::map<std::string, std::string> values_;
+};
+
+/// Lidar edge switches shared by every command, for ablations:
+///   --edges both|ring|cross   which neighbour pairs to use
+///   --smooth RATIO            smoothness ratio, 0 turns the test off
+///   --place hit|boundary      leave the edge point on the last hit, or put it between the two beams
+LidarEdgeParams lidar_params(const Args& args) {
+  LidarEdgeParams params;
+  const std::string which = args.str("edges", "both");
+  if (which != "both" && which != "ring" && which != "cross") throw std::runtime_error("--edges takes both, ring or cross");
+  params.along_ring = which != "cross";
+  params.across_rings = which != "ring";
+  params.smoothness_ratio = static_cast<float>(args.number("smooth", params.smoothness_ratio));
+  params.min_jump_m = static_cast<float>(args.number("min-jump", params.min_jump_m));
+  params.max_jump_m = static_cast<float>(args.number("max-jump", params.max_jump_m));
+  params.weight_exponent = static_cast<float>(args.number("exponent", params.weight_exponent));
+  const std::string place = args.str("place", "hit");
+  if (place != "boundary" && place != "hit") throw std::runtime_error("--place takes boundary or hit");
+  params.place_on_boundary = place == "boundary";
+  return params;
+}
+
+/// Image edge switches shared by every command, for ablations:
+///   --image-edges directional|plain   separate vertical and horizontal maps, or one map
+///   --brightness linear|log
+///   --gamma G                         reach of the sharp map (0.98 is the paper's value)
+///   --wide-gamma G                    build a wide map too and use the two-step search
+ImageEdgeParams image_params(const Args& args) {
+  ImageEdgeParams params;
+  const std::string mode = args.str("image-edges", "directional");
+  if (mode != "directional" && mode != "plain") throw std::runtime_error("--image-edges takes plain or directional");
+  params.directional = mode == "directional";
+  const std::string brightness = args.str("brightness", "linear");
+  if (brightness != "log" && brightness != "linear") throw std::runtime_error("--brightness takes linear or log");
+  params.log_intensity = brightness == "log";
+  params.gamma = static_cast<float>(args.number("gamma", params.gamma));
+  params.wide_gamma = static_cast<float>(args.number("wide-gamma", params.wide_gamma));
+  return params;
+}
+
+/// Search switches: --search-step DEG, --min-step DEG, --search full|axes.
+/// The two-step search runs only when the frames were given a wide map with
+/// --wide-gamma; "--gamma 0.98" alone is the paper's single search.
+EstimateOptions search_options(const Args& args) {
+  EstimateOptions options;
+  const double step = args.number("search-step", 0.4);
+  const double min_step = args.number("min-step", 0.025);
+  const std::string mode = args.str("search", "full");
+  if (mode != "full" && mode != "axes") throw std::runtime_error("--search takes full or axes");
+  for (RefineOptions* stage : {&options.sharp, &options.wide}) {
+    stage->initial_step = make_offset(step, step, step);
+    stage->full_grid = mode == "full";
+  }
+  options.sharp.min_step = make_offset(min_step, min_step, min_step);
+  return options;
+}
+
+EdgeMap edge_map(const Args& args) {
+  const std::string which = args.str("map", "sharp");
+  if (which != "sharp" && which != "wide") throw std::runtime_error("--map takes sharp or wide");
+  return which == "wide" ? EdgeMap::kWide : EdgeMap::kSharp;
+}
+
+struct Loaded {
+  KittiCalibration calib;
+  KittiDrive drive;
+  std::vector<Frame> frames;
+  std::size_t stride = 1;
+};
+
+Loaded load(const Args& args) {
+  Loaded loaded;
+  const std::string drive_dir = args.str("drive");
+  loaded.calib = load_kitti_calibration(kitti_date_dir(drive_dir));
+  loaded.drive = list_kitti_drive(drive_dir);
+  FrameLoadOptions options;
+  options.first = args.count("first", 0);
+  options.stride = args.count("stride", MonitorOptions{}.frame_stride);
+  options.max_frames = args.count("max-frames", 0);
+  options.lidar = lidar_params(args);
+  options.image = image_params(args);
+  loaded.stride = options.stride;
+  loaded.frames = load_kitti_frames(loaded.drive, options);
+  return loaded;
+}
+
+std::ofstream open_csv(const std::string& path) {
+  const auto parent = std::filesystem::path(path).parent_path();
+  if (!parent.empty()) std::filesystem::create_directories(parent);
+  std::ofstream out(path);
+  if (!out) throw std::runtime_error("cannot write " + path);
+  return out;
+}
+
+int cmd_overlay(const Args& args) {
+  const std::string drive_dir = args.str("drive");
+  const KittiCalibration calib = load_kitti_calibration(kitti_date_dir(drive_dir));
+  const KittiDrive drive = list_kitti_drive(drive_dir);
+  const std::size_t frame = args.count("frame", 0);
+  if (frame >= drive.size()) throw std::runtime_error("--frame is past the end of the drive");
+
+  const RgbImage image = read_rgb(drive.image_paths[frame]);
+  const LidarScan scan = read_velodyne_bin(drive.scan_paths[frame]);
+  const LidarEdges edges = depth_discontinuities(scan, lidar_params(args));
+  const Pose T = apply_offset(calib.T_cam0_velo, args.offset("offset"));
+
+  OverlayOptions options;
+  const std::string points = args.str("points", "all");
+  if (points != "all" && points != "edges" && points != "plain") throw std::runtime_error("--points takes all, edges or plain");
+  options.draw_all_points = points != "edges";
+  options.draw_edges = points != "plain";
+  write_png(args.str("out"), draw_overlay(image, scan, edges, calib.camera, T, options));
+  std::cout << "frame " << frame << ": " << scan.points.size() << " lidar points, " << edges.size()
+            << " depth-edge points -> " << args.str("out") << "\n";
+  return 0;
+}
+
+/// Score along each of the six axes in turn, holding the others at the reference.
+int cmd_sweep(const Args& args) {
+  const Loaded data = load(args);
+  const std::size_t window = args.count("window", MonitorOptions{}.window);
+  const std::size_t hop = args.count("hop", MonitorOptions{}.hop);
+  const std::vector<double> rot_deg = args.list("rot", {-2, -1.5, -1, -0.75, -0.5, -0.35, -0.25, -0.15, -0.1, -0.05, 0,
+                                                        0.05, 0.1, 0.15, 0.25, 0.35, 0.5, 0.75, 1, 1.5, 2});
+  const std::vector<double> trans_m = args.list("trans", {-0.4, -0.3, -0.2, -0.15, -0.1, -0.075, -0.05, -0.025, 0,
+                                                          0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.4});
+  static const char* const names[6] = {"pitch", "yaw", "roll", "x", "y", "z"};
+  const EdgeMap map = edge_map(args);
+
+  std::ofstream out = open_csv(args.str("out"));
+  out << "window,first_frame,axis,delta,score,points_in_view\n" << std::setprecision(10);
+  std::size_t windows = 0;
+  for (std::size_t start = 0; start + window <= data.frames.size(); start += hop, ++windows) {
+    const FrameSpan span(&data.frames[start], window);
+    for (int axis = 0; axis < 6; ++axis) {
+      for (const double delta : axis < 3 ? rot_deg : trans_m) {
+        Vec6 offset = Vec6::Zero();
+        offset(axis) = axis < 3 ? deg2rad(delta) : delta;
+        const Alignment a = alignment(span, data.calib.camera, apply_offset(data.calib.T_cam0_velo, offset), map);
+        out << windows << ',' << start * data.stride << ',' << names[axis] << ',' << delta << ',' << a.score << ','
+            << a.points_in_view << '\n';
+      }
+    }
+  }
+  std::cout << "swept " << windows << " windows of " << window << " frames -> " << args.str("out") << "\n";
+  return 0;
+}
+
+/// Add a known rotation error to the reference and see whether it is noticed and undone.
+int cmd_inject(const Args& args) {
+  const Loaded data = load(args);
+  InjectionConfig config;
+  config.window = args.count("window", config.window);
+  config.hop = args.count("hop", config.hop);
+  config.rotation_deg = args.list("levels", config.rotation_deg);
+  config.trials_per_level = static_cast<int>(args.count("trials", 3));
+  config.seed = args.count("seed", 1);
+  config.search = search_options(args);
+  const double test_step = args.number("test-step", 0.25);
+  config.test_step = make_offset(test_step, test_step, test_step);
+
+  const std::vector<InjectionTrial> trials =
+      run_injection_trials(data.frames, data.calib.camera, data.calib.T_cam0_velo, config);
+
+  std::ofstream out = open_csv(args.str("out"));
+  out << "window,first_frame,injected_deg,inj_rx,inj_ry,inj_rz,fraction_worse,cor_rx,cor_ry,cor_rz,estimate_deg,"
+         "res_rx,res_ry,res_rz,residual_deg,pixels_before,pixels_after,start_score,end_score,evaluations,via_wide\n"
+      << std::setprecision(8);
+  for (const InjectionTrial& t : trials) {
+    out << t.window_index << ',' << t.first_frame * data.stride << ',' << t.injected_deg;
+    for (int i = 0; i < 3; ++i) out << ',' << rad2deg(t.injected(i));
+    out << ',' << t.fraction_worse;
+    for (int i = 0; i < 3; ++i) out << ',' << rad2deg(t.correction(i));
+    out << ',' << rotation_deg(t.correction);
+    for (int i = 0; i < 3; ++i) out << ',' << rad2deg(t.residual(i));
+    out << ',' << rotation_deg(t.residual) << ',' << t.pixels_before << ',' << t.pixels_after << ',' << t.start_score
+        << ',' << t.end_score << ',' << t.evaluations << ',' << (t.took_wide_proposal ? 1 : 0) << '\n';
+  }
+  std::cout << trials.size() << " trials -> " << args.str("out") << "\n";
+  return 0;
+}
+
+MonitorOptions monitor_options(const Args& args) {
+  MonitorOptions options;
+  options.frame_stride = args.count("stride", options.frame_stride);
+  options.window = args.count("window", options.window);
+  options.hop = args.count("hop", options.hop);
+  options.alarm_deg = args.number("alarm", options.alarm_deg);
+  options.checks_to_alarm = static_cast<int>(args.count("checks-to-alarm", static_cast<std::size_t>(options.checks_to_alarm)));
+  options.checks_to_clear = static_cast<int>(args.count("checks-to-clear", static_cast<std::size_t>(options.checks_to_clear)));
+  options.search = search_options(args);
+  options.baseline = args.offset("baseline");
+  return options;
+}
+
+const char* health_name(Health h) { return h == Health::kOk ? "ok" : "drifted"; }
+
+/// Replay a drive through the monitor, optionally knocking the camera part-way through.
+int cmd_monitor(const Args& args) {
+  const std::string drive_dir = args.str("drive");
+  const KittiCalibration calib = load_kitti_calibration(kitti_date_dir(drive_dir));
+  const KittiDrive drive = list_kitti_drive(drive_dir);
+  const LidarEdgeParams lidar = lidar_params(args);
+  const ImageEdgeParams image = image_params(args);
+
+  // The knock is given either as an explicit offset (--knock rx,ry,rz) or as a
+  // size about a random axis (--knock-deg D --seed N).
+  const bool knock = args.has("knock") || args.has("knock-deg");
+  Vec6 motion = args.offset("knock");
+  if (args.has("knock-deg")) {
+    Rng rng(args.count("seed", 1));
+    motion = Vec6::Zero();
+    motion.head<3>() = deg2rad(args.number("knock-deg", 0.0)) * rng.unit_vector();
+  }
+  const std::size_t knock_frame = args.count("knock-frame", drive.size() / 2);
+  const double rate_hz = args.number("rate-hz", 10.0);
+  const std::string frames_dir = args.str("frames-dir", "");
+  if (!frames_dir.empty()) std::filesystem::create_directories(frames_dir);
+
+  DriftMonitor monitor(calib.camera, calib.T_cam0_velo, monitor_options(args));
+  std::ofstream out = open_csv(args.str("out"));
+  out << "check,first_frame,last_frame,time_s,knocked,err_rx,err_ry,err_rz,error_deg,score_gain,exceeds,health\n"
+      << std::setprecision(6);
+
+  long first_alarm_frame = -1;
+  std::size_t checks = 0;
+  std::size_t checks_before_knock = 0;
+  std::size_t bad_checks_before_knock = 0;
+  double settled_error_deg = 0.0;
+  for (std::size_t i = 0; i < drive.size(); ++i) {
+    if (!monitor.wants_next()) {
+      monitor.skip();
+      continue;
+    }
+    const RgbImage rgb = read_rgb(drive.image_paths[i]);
+    Frame frame = make_frame(rgb, read_velodyne_bin(drive.scan_paths[i]), lidar, image);
+    const bool knocked = knock && i >= knock_frame;
+    if (knocked) frame = with_sensor_knock(std::move(frame), calib.T_cam0_velo, motion);
+
+    if (!frames_dir.empty()) {
+      OverlayOptions overlay;
+      overlay.draw_all_points = false;
+      std::ostringstream name;
+      name << frames_dir << "/" << std::setw(6) << std::setfill('0') << i << ".png";
+      write_png(name.str(), draw_overlay(rgb, LidarScan{}, frame.lidar, calib.camera, calib.T_cam0_velo, overlay));
+    }
+
+    const std::optional<Check> check = monitor.push(std::move(frame));
+    if (!check) continue;
+    ++checks;
+    if (!knocked) {
+      ++checks_before_knock;
+      if (check->exceeds) ++bad_checks_before_knock;
+    }
+    if (check->health == Health::kDrifted && first_alarm_frame < 0) first_alarm_frame = static_cast<long>(i);
+    settled_error_deg = check->error_deg;
+    out << check->index << ',' << check->first_frame << ',' << check->last_frame << ','
+        << static_cast<double>(check->last_frame) / rate_hz << ',' << (knocked ? 1 : 0);
+    for (int k = 0; k < 3; ++k) out << ',' << rad2deg(check->error(k));
+    out << ',' << check->error_deg << ',' << check->score_gain << ',' << (check->exceeds ? 1 : 0) << ','
+        << health_name(check->health) << '\n';
+  }
+
+  std::cout << drive.size() << " frames, " << checks << " checks -> " << args.str("out") << "\n";
+  const bool false_alarm = first_alarm_frame >= 0 && (!knock || static_cast<std::size_t>(first_alarm_frame) < knock_frame);
+  if (knock) {
+    std::cout << "camera knocked by " << rotation_deg(motion) << " deg at frame " << knock_frame << "; ";
+    if (first_alarm_frame < 0) {
+      std::cout << "no alarm raised\n";
+    } else if (false_alarm) {
+      std::cout << "alarm raised at frame " << first_alarm_frame << ", before the knock (false alarm)\n";
+    } else {
+      std::cout << "alarm raised at frame " << first_alarm_frame << ", "
+                << static_cast<double>(static_cast<std::size_t>(first_alarm_frame) - knock_frame) / rate_hz
+                << " s after the knock\n";
+    }
+  } else {
+    std::cout << (first_alarm_frame < 0 ? "no alarm raised\n" : "alarm raised with nothing injected (false alarm)\n");
+  }
+  // One line for scripts: name, frames, knock size, knock frame (-1 if none),
+  // first alarm frame (-1 if none), checks before the knock, how many of those
+  // exceeded the threshold, and the last estimate of the run.
+  std::cout << "RESULT," << std::filesystem::path(drive_dir).filename().string() << ',' << drive.size() << ','
+            << (knock ? rotation_deg(motion) : 0.0) << ',' << (knock ? static_cast<long>(knock_frame) : -1L) << ','
+            << first_alarm_frame << ',' << checks_before_knock << ',' << bad_checks_before_knock << ','
+            << settled_error_deg << "\n";
+  return 0;
+}
+
+/// End-to-end run on the ray-traced scene. Needs no data and returns non-zero
+/// if the result is not what the true calibration implies, so it doubles as a
+/// smoke test.
+int cmd_demo(const Args&) {
+  const SyntheticRig rig = synthetic_rig();
+  std::vector<Frame> frames;
+  for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+    const SyntheticFrame s = synthetic_frame(rig, seed);
+    frames.push_back(make_frame(s.image, s.scan));
+  }
+  bool ok = true;
+  auto expect = [&](bool condition, const std::string& what) {
+    std::cout << (condition ? "  pass  " : "  FAIL  ") << what << "\n";
+    ok = ok && condition;
+  };
+  std::cout << std::fixed << std::setprecision(3);
+
+  std::cout << "Synthetic scene: 12 frames, true calibration known.\n\n1. Alignment score relative to the true calibration\n";
+  const double truth = alignment_score(frames, rig.camera, rig.T_cam_lidar);
+  static const char* const names[3] = {"pitch", "yaw  ", "roll "};
+  for (int axis = 0; axis < 3; ++axis) {
+    std::cout << "  " << names[axis] << ":";
+    double worst_at_one_degree = 0.0;
+    for (const double deg : {-1.0, -0.5, 0.5, 1.0}) {
+      Vec6 offset = Vec6::Zero();
+      offset(axis) = deg2rad(deg);
+      const double ratio = alignment_score(frames, rig.camera, apply_offset(rig.T_cam_lidar, offset)) / truth;
+      if (std::abs(deg) == 1.0) worst_at_one_degree = std::max(worst_at_one_degree, ratio);
+      std::cout << "  " << std::showpos << deg << std::noshowpos << " deg -> " << ratio;
+    }
+    std::cout << "\n";
+    expect(worst_at_one_degree < 1.0, std::string("a 1 deg ") + names[axis] + " error scores below the truth");
+  }
+
+  // The simulated lidar has a 0.18 deg azimuth step and 0.43 deg between rings,
+  // and an edge point sits up to one step inside the outline it marks. That
+  // sets the accuracy to expect here at a few tenths of a degree.
+  MonitorOptions options;
+  std::cout << "\n2. One check on the true calibration\n";
+  const Check good = check_calibration(frames, rig.camera, rig.T_cam_lidar, options);
+  std::cout << "  estimated error " << good.error_deg << " deg\n";
+  expect(good.error_deg < 0.3, "estimate is below 0.3 deg");
+
+  std::cout << "\n3. One check on a calibration that is 1 deg off in yaw\n";
+  const Pose wrong = apply_offset(rig.T_cam_lidar, make_offset(0.0, 1.0, 0.0));
+  const Check bad = check_calibration(frames, rig.camera, wrong, options);
+  const double left_over = rotation_deg(offset_between(rig.T_cam_lidar, bad.suggested));
+  std::cout << "  estimated error " << bad.error_deg << " deg, " << left_over << " deg left after correcting\n";
+  expect(std::abs(bad.error_deg - 1.0) < 0.3, "estimate is within 0.3 deg of the 1 deg injected");
+  expect(left_over < 0.3, "suggested calibration is within 0.3 deg of the truth");
+
+  std::cout << "\n4. Streaming: camera knocked by 0.8 deg after frame 24\n";
+  options.frame_stride = 1;
+  options.window = 8;
+  options.hop = 2;
+  DriftMonitor monitor(rig.camera, rig.T_cam_lidar, options);
+  long alarm_frame = -1;
+  bool false_alarm = false;
+  for (std::size_t i = 0; i < 48; ++i) {
+    Frame frame = frames[i % frames.size()];
+    const bool knocked = i >= 24;
+    if (knocked) frame = with_sensor_knock(std::move(frame), rig.T_cam_lidar, make_offset(0.3, 0.7, -0.25));
+    const std::optional<Check> check = monitor.push(std::move(frame));
+    if (!check) continue;
+    std::cout << "  frame " << std::setw(2) << i << "  estimated error " << check->error_deg << " deg  "
+              << health_name(check->health) << "\n";
+    if (check->health == Health::kDrifted) {
+      if (!knocked) false_alarm = true;
+      if (alarm_frame < 0) alarm_frame = static_cast<long>(i);
+    }
+  }
+  expect(!false_alarm, "no alarm before the knock");
+  expect(alarm_frame >= 24, "alarm raised after the knock");
+
+  std::cout << "\n" << (ok ? "demo passed" : "demo FAILED") << "\n";
+  return ok ? 0 : 1;
+}
+
+void usage() {
+  std::cout <<
+      "cdm: lidar-camera calibration drift monitor\n\n"
+      "  cdm demo\n"
+      "      End-to-end run on a built-in ray-traced scene. Needs no data.\n\n"
+      "  cdm monitor --drive DIR --out FILE.csv [--knock rx,ry,rz | --knock-deg D --seed N]\n"
+      "              [--knock-frame N] [--alarm 0.4] [--frames-dir DIR]\n"
+      "      Replay a KITTI drive through the monitor, optionally moving the camera part-way.\n\n"
+      "  cdm inject  --drive DIR --out FILE.csv [--levels 0,0.5,1] [--trials 3] [--seed 1]\n"
+      "      Add known rotation errors to the reference calibration; record what is estimated.\n\n"
+      "  cdm sweep   --drive DIR --out FILE.csv [--rot -2,-1,0,1,2] [--trans -0.2,0,0.2]\n"
+      "      Score along each of the six axes: how sharply each one can be seen.\n\n"
+      "  cdm overlay --drive DIR --frame N --out FILE.png [--offset rx,ry,rz[,tx,ty,tz]]\n"
+      "              [--points all|edges|plain]\n"
+      "      Draw the lidar sweep on the camera image.\n\n"
+      "Shared options\n"
+      "  --window 25 --stride 3 --hop 5      frames per window, frame subsampling, frames between windows\n"
+      "  --edges both|ring|cross             lidar neighbour pairs used to find depth edges\n"
+      "  --smooth 3                          smoothness ratio; 0 keeps every range step\n"
+      "  --place hit|boundary                edge point on the last hit, or between the two beams\n"
+      "  --image-edges directional|plain     one camera edge map per direction, or a single one\n"
+      "  --gamma 0.8                         reach of the camera edge map; 0.98 is the paper's value\n"
+      "  --wide-gamma 0                      above 0: also build a wide map and use the two-step search\n"
+      "  --brightness linear|log\n"
+      "  --search-step 0.4 --min-step 0.025  search step sizes in degrees\n\n"
+      "The paper's method is: --edges ring --smooth 0 --gamma 0.98 --image-edges plain\n\n"
+      "DIR is a synced KITTI raw drive such as .../2011_09_26/2011_09_26_drive_0005_sync.\n"
+      "Offsets are degrees and metres in the camera frame: rx pitch, ry yaw, rz roll.\n";
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    usage();
+    return 2;
+  }
+  const std::string command = argv[1];
+  try {
+    const Args args(argc, argv);
+    if (command == "demo") return cmd_demo(args);
+    if (command == "monitor") return cmd_monitor(args);
+    if (command == "inject") return cmd_inject(args);
+    if (command == "sweep") return cmd_sweep(args);
+    if (command == "overlay") return cmd_overlay(args);
+    usage();
+    return command == "help" || command == "--help" || command == "-h" ? 0 : 2;
+  } catch (const std::exception& e) {
+    std::cerr << "cdm: " << e.what() << "\n";
+    return 1;
+  }
+}
