@@ -129,6 +129,15 @@ EstimateOptions search_options(const Args& args) {
   return options;
 }
 
+/// --sweep off|cw|ccw: correct each lidar sweep for the vehicle's motion.
+SweepCorrection sweep_correction(const Args& args) {
+  const std::string which = args.str("sweep", "off");
+  if (which == "off") return SweepCorrection::kOff;
+  if (which == "cw") return SweepCorrection::kClockwise;
+  if (which == "ccw") return SweepCorrection::kCounterClockwise;
+  throw std::runtime_error("--sweep takes off, cw or ccw");
+}
+
 EdgeMap edge_map(const Args& args) {
   const std::string which = args.str("map", "sharp");
   if (which != "sharp" && which != "wide") throw std::runtime_error("--map takes sharp or wide");
@@ -153,6 +162,7 @@ Loaded load(const Args& args) {
   options.max_frames = args.count("max-frames", 0);
   options.lidar = lidar_params(args);
   options.image = image_params(args);
+  options.sweep = sweep_correction(args);
   loaded.stride = options.stride;
   loaded.frames = load_kitti_frames(loaded.drive, options);
   return loaded;
@@ -308,6 +318,7 @@ int cmd_monitor(const Args& args) {
     }
     const RgbImage rgb = read_rgb(drive.image_paths[i]);
     Frame frame = make_frame(rgb, read_velodyne_bin(drive.scan_paths[i]), lidar, image);
+    correct_frame(frame, drive.motion_paths[i], sweep_correction(args));
     const bool knocked = knock && i >= knock_frame;
     if (knocked) frame = with_sensor_knock(std::move(frame), calib.T_cam0_velo, motion);
 
@@ -463,6 +474,7 @@ void usage() {
       "  --gamma 0.8                         reach of the camera edge map; 0.98 is the paper's value\n"
       "  --wide-gamma 0                      above 0: also build a wide map and use the two-step search\n"
       "  --brightness linear|log\n"
+      "  --sweep off|cw|ccw                  correct each sweep for the vehicle's motion (needs oxts files)\n"
       "  --search-step 0.4 --min-step 0.025  search step sizes in degrees\n\n"
       "The paper's method is: --edges ring --smooth 0 --gamma 0.98 --image-edges plain\n\n"
       "DIR is a synced KITTI raw drive such as .../2011_09_26/2011_09_26_drive_0005_sync.\n"

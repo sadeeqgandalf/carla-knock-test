@@ -185,4 +185,16 @@ LidarEdges depth_discontinuities(const LidarScan& scan, const LidarEdgeParams& p
   return edges;
 }
 
+void correct_sweep(LidarEdges& edges, const SweepMotion& motion) {
+  const float seconds_per_radian = (motion.clockwise ? -1.f : 1.f) * motion.period_s / (2.f * kPiF);
+  for (Eigen::Index i = 0; i < edges.points.cols(); ++i) {
+    const Eigen::Vector3f p = edges.points.col(i);
+    const float t = std::atan2(p.y(), p.x()) * seconds_per_radian;   // zero straight ahead
+    const float turn = motion.yaw_rate * t;
+    const float c = std::cos(turn);
+    const float s = std::sin(turn);
+    edges.points.col(i) = Eigen::Vector3f(c * p.x() - s * p.y(), s * p.x() + c * p.y(), p.z()) + motion.velocity * t;
+  }
+}
+
 }  // namespace cdm

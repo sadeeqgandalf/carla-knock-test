@@ -106,8 +106,29 @@ KittiDrive list_kitti_drive(const std::string& drive_dir, int camera_index) {
   for (const auto& [image, scan] : pairs) {
     drive.image_paths.push_back(image);
     drive.scan_paths.push_back(scan);
+    const fs::path oxts = fs::path(drive_dir) / "oxts" / "data" / (fs::path(scan).stem().string() + ".txt");
+    drive.motion_paths.push_back(fs::exists(oxts) ? oxts.string() : std::string());
   }
   return drive;
+}
+
+SweepMotion read_kitti_motion(const std::string& oxts_path) {
+  std::ifstream in(oxts_path);
+  if (oxts_path.empty() || !in) throw std::runtime_error("sweep correction needs the drive's oxts files; cannot open: " + oxts_path);
+  std::vector<double> v;
+  for (double x; in >> x;) v.push_back(x);
+  if (v.size() < 20) throw std::runtime_error("oxts file is too short: " + oxts_path);
+  SweepMotion motion;   // columns from oxts/dataformat.txt: 8 vf, 9 vl, 10 vu, 19 wz
+  motion.velocity = Eigen::Vector3f(static_cast<float>(v[8]), static_cast<float>(v[9]), static_cast<float>(v[10]));
+  motion.yaw_rate = static_cast<float>(v[19]);
+  return motion;
+}
+
+void correct_frame(Frame& frame, const std::string& oxts_path, SweepCorrection correction) {
+  if (correction == SweepCorrection::kOff) return;
+  SweepMotion motion = read_kitti_motion(oxts_path);
+  motion.clockwise = correction == SweepCorrection::kClockwise;
+  correct_sweep(frame.lidar, motion);
 }
 
 std::vector<Frame> load_kitti_frames(const KittiDrive& drive, const FrameLoadOptions& options) {
@@ -122,6 +143,7 @@ std::vector<Frame> load_kitti_frames(const KittiDrive& drive, const FrameLoadOpt
     const std::size_t i = selected[k];
     frames[k] = make_frame(read_rgb(drive.image_paths[i]), read_velodyne_bin(drive.scan_paths[i]), options.lidar,
                            options.image);
+    correct_frame(frames[k], drive.motion_paths[i], options.sweep);
   });
   return frames;
 }

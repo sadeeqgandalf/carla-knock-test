@@ -189,3 +189,67 @@ TEST(VelodyneFile, BadFilesThrow) {
   }
   EXPECT_THROW(read_velodyne_bin(dir.file("short.bin")), std::runtime_error);
 }
+
+// ---- motion during a sweep
+
+namespace {
+
+/// What a lidar riding on a moving vehicle reports for a fixed point, in its own
+/// frame at the instant its beam passes the point. Azimuth and time depend on
+/// each other, so they are found together by iteration.
+Eigen::Vector3f measured_while_moving(const Eigen::Vector3f& point, const SweepMotion& motion) {
+  const float turn = 2.f * static_cast<float>(kPi) / motion.period_s * (motion.clockwise ? -1.f : 1.f);
+  Eigen::Vector3f seen = point;
+  for (int i = 0; i < 20; ++i) {
+    const float t = std::atan2(seen.y(), seen.x()) / turn;
+    const float a = -motion.yaw_rate * t;
+    const Eigen::Vector3f d = point - motion.velocity * t;
+    seen = Eigen::Vector3f(std::cos(a) * d.x() - std::sin(a) * d.y(), std::sin(a) * d.x() + std::cos(a) * d.y(), d.z());
+  }
+  return seen;
+}
+
+LidarEdges points_around() {
+  LidarEdges edges;
+  edges.points.resize(3, 5);
+  edges.points << 12.f, 20.f, 9.f, 3.f, 40.f,   //
+      8.f, -11.f, 0.f, -9.f, 2.f,               //
+      -0.5f, 0.3f, -1.2f, 0.f, 1.f;
+  edges.weights = Eigen::VectorXf::Ones(5);
+  edges.kinds.assign(5, kAlongRing);
+  return edges;
+}
+
+}  // namespace
+
+TEST(SweepMotionTest, UndoesTheMotionInEitherTurningDirection) {
+  for (const bool clockwise : {true, false}) {
+    SweepMotion motion;
+    motion.velocity = Eigen::Vector3f(25.f, 0.3f, -0.1f);
+    motion.yaw_rate = 0.2f;
+    motion.clockwise = clockwise;
+    const LidarEdges truth = points_around();
+    LidarEdges edges = truth;
+    for (Eigen::Index i = 0; i < edges.size(); ++i) edges.points.col(i) = measured_while_moving(truth.points.col(i), motion);
+    EXPECT_GT((edges.points - truth.points).cwiseAbs().maxCoeff(), 0.1f) << "the sweep has to be distorted to begin with";
+    correct_sweep(edges, motion);
+    EXPECT_LT((edges.points - truth.points).cwiseAbs().maxCoeff(), 0.01f);
+  }
+}
+
+TEST(SweepMotionTest, DrivingForwardLooksLikeATurnedCameraUntilItIsCorrected) {
+  // Two posts, left and right. A clockwise lidar passes the left one early, when
+  // the car is still further back, and the right one late: both shift to the right.
+  SweepMotion motion;
+  motion.velocity = Eigen::Vector3f(30.f, 0.f, 0.f);
+  const Eigen::Vector3f left = measured_while_moving({15.f, 8.f, 0.f}, motion);
+  const Eigen::Vector3f right = measured_while_moving({15.f, -8.f, 0.f}, motion);
+  EXPECT_LT(left.y() / left.x(), 8.f / 15.f);
+  EXPECT_LT(right.y() / right.x(), -8.f / 15.f);
+}
+
+TEST(SweepMotionTest, StandingStillChangesNothing) {
+  LidarEdges edges = points_around();
+  correct_sweep(edges, SweepMotion{});
+  EXPECT_EQ(edges.points, points_around().points);
+}

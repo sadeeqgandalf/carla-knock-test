@@ -22,6 +22,7 @@ KittiCalibration load_kitti_calibration(const std::string& date_dir, int camera_
 struct KittiDrive {
   std::vector<std::string> image_paths;   ///< sorted, one per frame
   std::vector<std::string> scan_paths;    ///< sorted, same frames
+  std::vector<std::string> motion_paths;  ///< GPS/IMU file per frame; an entry is empty if the drive has none
   std::size_t size() const { return image_paths.size(); }
 };
 
@@ -29,7 +30,17 @@ struct KittiDrive {
 /// Only frames that have both an image and a scan are returned.
 KittiDrive list_kitti_drive(const std::string& drive_dir, int camera_index = 2);
 
+/// Vehicle motion at one frame, from its GPS/IMU (oxts) file. Throws if the path is empty or unreadable.
+SweepMotion read_kitti_motion(const std::string& oxts_path);
+
+/// Whether, and in which direction, to correct each sweep for the vehicle's motion.
+enum class SweepCorrection { kOff, kClockwise, kCounterClockwise };
+
+/// Apply the correction to one frame. Does nothing when it is off.
+void correct_frame(Frame& frame, const std::string& oxts_path, SweepCorrection correction);
+
 struct FrameLoadOptions {
+  SweepCorrection sweep = SweepCorrection::kOff;
   std::size_t first = 0;        ///< index of the first frame to load
   std::size_t stride = 1;       ///< keep every stride-th frame
   std::size_t max_frames = 0;   ///< 0 loads to the end of the drive

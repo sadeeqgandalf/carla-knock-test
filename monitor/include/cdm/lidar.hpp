@@ -75,4 +75,23 @@ struct LidarEdges {
 
 LidarEdges depth_discontinuities(const LidarScan& scan, const LidarEdgeParams& params = {});
 
+/// How the vehicle moved while the lidar was turning, in the lidar frame.
+struct SweepMotion {
+  Eigen::Vector3f velocity = Eigen::Vector3f::Zero();   ///< metres per second: forward, left, up
+  float yaw_rate = 0.f;                                 ///< radians per second, positive turning left
+  float period_s = 0.1f;                                ///< time for one full turn
+  bool clockwise = true;                                ///< seen from above; KITTI's Velodyne is clockwise
+};
+
+/// Move every edge point to where it would have been measured had the whole
+/// sweep been taken at the instant the lidar faced straight ahead, which is when
+/// KITTI triggers the camera.
+///
+/// A clockwise lidar sees the left side before that instant and the right side
+/// after it. While driving forward both sides then slide the same way in the
+/// image, which looks like a camera turned sideways. The correction runs on the
+/// edge points, after they are found, because neighbours along a ring are only
+/// neighbours in the order the sensor measured them.
+void correct_sweep(LidarEdges& edges, const SweepMotion& motion);
+
 }  // namespace cdm
