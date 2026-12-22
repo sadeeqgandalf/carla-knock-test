@@ -1,4 +1,4 @@
-# carla-knock-test
+# A warning light for a knocked camera
 
 A self-driving car's camera gets knocked by one degree. Nothing announces it, but from then on the camera and the lidar, a spinning laser that measures distances, no longer agree on where things are. This is a warning light for that moment.
 
