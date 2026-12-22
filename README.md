@@ -1,43 +1,33 @@
 # carla-knock-test
 
-A self-driving car's camera gets knocked by one degree. From then on every laser point lands on the wrong pixel, and nothing announces it. My [first monitor](monitor/README.md) could notice, but it cried wolf: it raised the alarm on 5 of 9 real drives with nothing wrong.
+A self-driving car's camera gets knocked by one degree. From then on every laser point lands on the wrong pixel, and nothing announces it. This is a warning light for that moment: a C++ program that keeps checking whether the lidar's dots still fit the photo. It does so with hand-made rules, or with a small neural network that learned the job.
 
-On real drives it is hard to say why, because nobody knows exactly how the sensors were mounted. In a simulator I do. This project uses CARLA to find out what fools the monitor, fixes it, and tests the fixes on real drives it had never seen. Those showed two more causes that the simulator had missed.
+![One photo on its way through the network](docs/network.jpg)
 
-![A simulated street at 86 km/h with laser dots drawn on it, as recorded and corrected, side by side](docs/film/speed.gif)
-
-*86 km/h, shown at half speed. Nothing is wrong with the camera. On the left the dots slide off the mailbox and the cabinet only because the car is moving. On the right that motion is taken out.*
+*Left: the camera got turned by 2°, and the laser's dots hang beside the two cyclists. Right: the network says how far it turned, and the dots fit again. Below: how it knows. [Step by step](net/README.md)*
 
 **See it move:** run `./page.sh` for the interactive page. You can turn the camera, speed up the car and watch what the monitor makes of it.
 
-## Did it work on real roads?
+## Does it work on real roads?
 
-<!-- begin short -->**Better, not solved.** On roads it had never seen, false alarms went from 4 drives to 2, and healthy checks that read as knocked from 19% to 4%. Real knocks are still noticed: 99% of checks see one of 1°, and when it came half-way down the road, the alarm followed on 8 of the 8 drives that had been quiet. Ten drives are few, so the checks say more than the drives. What still fools it is [further down](#what-it-still-cant-do).<!-- end short -->
+<!-- begin last -->
+The third blind test has been planned, and is not finished. Until then: [the first two](results/README.md).
+<!-- end last -->
 
-The test ran on ten KITTI drives: every one that was left with 100 to 500 photos and at least 100 metres of driving. The monitor first saw them after its settings were frozen. A check compares the two sensors over 25 scenes, some 7.5 seconds of driving, and two bad ones in a row set off the alarm.
+<!-- begin lasttable -->
+<!-- end lasttable -->
 
-<!-- begin blind -->
-|  | before | four fixes | all six fixes |
-|---|---|---|---|
-| Nothing is wrong. **Does the alarm go off?** | **on 4 of 10 drives** | **on 3 of 10 drives** | **on 2 of 10 drives** |
-| Nothing is wrong. Checks that read as knocked | 37 of 195 (19%) | 28 of 174 (16%) | 7 of 174 (4%) |
-| The camera is 0.5° out. Checks that notice | 181 of 195 (93%) | 163 of 174 (94%) | 162 of 174 (93%) |
-| The camera is 0.75° out. Checks that notice | 195 of 195 (100%) | 168 of 174 (97%) | 172 of 174 (99%) |
-| The camera is 1° out. Checks that notice | 195 of 195 (100%) | 167 of 174 (96%) | 173 of 174 (99%) |
-| The camera is 3° out. Checks that notice | 194 of 195 (99%) | 156 of 174 (90%) | 167 of 174 (96%) |
-| The camera is 1° out. Checks that correct it to within 0.3° | 143 of 195 (73%) | 116 of 174 (67%) | 140 of 174 (80%) |
-| Knocked by 0.5° half-way down a drive without a false alarm. Does the alarm follow? | 5 of 6, 6.1 s later | 7 of 7, 8.8 s later | 8 of 8, 9.1 s later |
-| Knocked by 1° half-way down a drive without a false alarm. Does the alarm follow? | 6 of 6, 5.4 s later | 7 of 7, 8.8 s later | 8 of 8, 8.2 s later |
-| Both together, counting only drives that go on long enough for 25 scenes after the knock | 11 of 12 | 14 of 14 | 16 of 16 |
-<!-- end blind -->
+*In brackets: the range that fits the evidence, in 95 of 100 cases. A check compares the two sensors over 25 scenes, some 7.5 seconds of driving, and two bad ones in a row switch the light on. [The plan](knock/third_test.md) was written before any of these drives was opened. Every table, drive by drive: [results/README.md](results/README.md).*
 
-![Every check on each of the ten drives, before and after the six fixes](docs/blind.svg)
+## How it got there
 
-*Each square is one check, every 1.5 seconds of driving. Nothing is wrong with the camera on any of these drives, so every filled orange square is a mistake.*
+1. **It cried wolf.** My [first version](monitor/README.md) raised the alarm on 5 of 9 real drives with nothing wrong. A light that cries wolf gets ignored.
+2. **A simulator showed why.** On a real road nobody knows exactly how the sensors were mounted. In CARLA I do. It exposed four things that fool the rules, and real roads then showed two more: [what was fooling it](#what-was-fooling-the-rules).
+3. **Blind tests kept me honest.** <!-- begin short -->Each version was frozen before it saw the roads it was tested on. In the first test, after four fixes, false alarms fell from 7 to 4 of 15 roads. In the second, after all six, from 4 to 2 of 10. Too few roads to be sure, hence the third test above, with four times as much driving.<!-- end short -->
+4. **A network learned the same job**, from photos that nobody labelled. The first one did well in every test, and it was cheating: shown a black photo, it still knew almost half of the answer. [How I caught it](net/README.md#the-first-one-cheated).
+5. **It runs in the car's program**, not in a notebook. ONNX, 8 bits, C++, and a test that the answers are still the same: [into the car](net/README.md#into-the-car).
 
-This was the second such test. <!-- begin first -->The first came after four fixes, on fifteen other drives. False alarms fell from 7 drives to 4. The price is road: after a 1° knock half-way, the alarm followed on 3 of 8 quiet drives, down from 5 of 8, because 5 of them ended before the monitor had 25 new scenes. The false alarms that were left there led to the last two fixes.<!-- end first --> Every table is in [results/README.md](results/README.md).
-
-## What was fooling it
+## What was fooling the rules
 
 <!-- begin causes -->
 | What fooled it | How it shows, with nothing wrong | The fix |
@@ -65,6 +55,10 @@ This was the second such test. <!-- begin first -->The first came after four fix
 
 ## How the simulator answers the question
 
+![A simulated street at 86 km/h with laser dots drawn on it, as recorded and corrected, side by side](docs/film/speed.gif)
+
+*86 km/h, shown at half speed. Nothing is wrong with the camera. On the left the dots slide off the mailbox and the cabinet only because the car is moving. On the right that motion is taken out.*
+
 **The lidar really turns.** CARLA's lidar can take a whole turn in one instant, which would hide the very effect I was after. So the recorder moves the sensors forward a thousandth of a second at a time while the beam goes round, and joins the slices into one scan.
 
 **Only one thing changes at a time.** Photos and laser sweeps are recorded in two passes over exactly the same spots, 4 m apart. One set of photos is then paired with sweeps taken at 0, 30, 60, 90 and 120 km/h. The street, the light and the camera are identical, so any difference in the reading is down to speed.
@@ -75,31 +69,35 @@ This was the second such test. <!-- begin first -->The first came after four fix
 
 ## How the tests were kept fair
 
-- The drives were picked by rules that read nothing but each drive's number, its length and how far the car goes: [knock/pick_kitti_drives.py](knock/pick_kitti_drives.py). The second rule takes all that were left, so there was nothing to pick.
-- The open settings were set by one rule, the same both times, from the simulator and the real drives already seen by then: [knock/choose_settings.py](knock/choose_settings.py).
-- They were committed before the monitor was run on any drive of the test that followed. The tags `frozen-1` and `frozen-2` mark the two moments.
-- The fifteen drives of the first test showed me the last two causes, so they could no longer count as unseen. The result at the top rests on the ten of the second test alone.
-- The tables here and the results on the page are written by [a script](tools/summarise.py) from the result files. CI runs it again and fails if anything differs.
+- The drives were picked by rules that read nothing but each drive's number, its length and how far the car goes: [knock/pick_kitti_drives.py](knock/pick_kitti_drives.py). The third test takes every long drive that was left, so there was nothing to pick.
+- Everything was committed before a monitor ran on any drive of the test that followed. The tags `frozen-1`, `frozen-2` and `frozen-3` mark the three moments.
+- After a test its drives count as seen. They may teach the next version, but they can't test it any more.
+- The raw results of the third test were committed before anyone read them.
+- Every number here is written by [a script](tools/summarise.py) from the result files. CI runs it again and fails if anything differs.
 
 ## What it still can't do
 
-- **It still cries wolf now and then.** Two of the ten roads raised a false alarm. On one the cause is my own fix: behind a kerb there is no gap to go half-way into, only pavement. With that step switched off the road stays quiet, but I found this by looking at a test drive, so it has to prove itself on new roads first. On the other, an old street with houses and parked cars close by, I haven't found the cause, and the first version had been quiet there.
 - **It waits for the car to move.** A knock on a parked car is only noticed once the car has driven some 20 metres.
-- **It needs the car's speed.** The correction takes speed and turning rate from the car. KITTI has a precise GPS unit for that; wheel speeds would do, but I have not tried them.
-- **It only looks for turning.** A camera that slides instead either passes for a turned one or goes unnoticed. In a quick try on three drives, 10 cm to the side read as 0.25° to 0.3°, below the alarm limit of 0.4°, and 20 cm as 0.6°.
-- **CARLA is cleaner than the world.** No traffic, no vibration, and leaves that do not move. At night and in the rain only the photos change: a real lidar would also see the drops. The simulator was good for finding causes. The real drives are the evidence.
+- **It needs the car's speed**, to take the car's own motion out of the lidar's scan. KITTI has a precise GPS unit for that. Wheel speeds would do, but I have not tried them.
+- **It only looks for turning.** A camera that slides instead either passes for a turned one or goes unnoticed. In a quick try with the rules on three drives, 10 cm to the side read as 0.25° to 0.3°, below the alarm limit of 0.4°, and 20 cm as 0.6°.
+- **All real roads here are KITTI's**: one car, around Karlsruhe, dry and by day. Another car, night and rain are the next test, not a footnote.
+- **CARLA is cleaner than the world.** No traffic, no vibration, and leaves that do not move. The simulator was good for finding causes. The real drives are the evidence.
 
 ## Run it
 
-The monitor, on any drive from [KITTI](https://www.cvlibs.net/datasets/kitti/raw_data.php):
+The monitor, on any drive from [KITTI](https://www.cvlibs.net/datasets/kitti/raw_data.php). First by rules, then with the network:
 
 ```bash
-cmake -S monitor -B monitor/build && cmake --build monitor/build -j
+cmake -S monitor -B monitor/build -DCDM_NETWORK=ON && cmake --build monitor/build -j
 monitor/scripts/get_kitti.sh data 2011_09_26_drive_0005
-monitor/build/cdm monitor --drive data/2011_09_26/2011_09_26_drive_0005_sync $(cat knock/final_settings.txt) --out out.csv
+D=data/2011_09_26/2011_09_26_drive_0005_sync
+monitor/build/cdm monitor --drive $D $(cat knock/repaired_settings.txt) --out rules.csv
+monitor/build/cdm network --drive $D $(cat knock/network_settings.txt) --out network.csv
 ```
 
-The simulator part needs [CARLA 0.9.16](https://github.com/carla-simulator/carla/releases/tag/0.9.16), Python 3.12 and a graphics card. It was recorded on a laptop with 4 GB of video memory.
+Add `--knock 0,2,0 --knock-frame 80` to turn the camera by 2° half-way. `-DCDM_NETWORK=ON` fetches ONNX Runtime. Without it the program has no network and needs only Eigen.
+
+To train the network yourself, see [net/README.md](net/README.md#do-it-again). The simulator part needs [CARLA 0.9.16](https://github.com/carla-simulator/carla/releases/tag/0.9.16), Python 3.12 and a graphics card. It was recorded on a laptop with 4 GB of video memory.
 
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install carla==0.9.16 numpy pillow pytest imageio-ffmpeg
@@ -116,13 +114,14 @@ tools/server.sh stop
 
 | | |
 |---|---|
+| [monitor/](monitor/) | the C++ program, with tests. The first version was brought in as it was, and each change to it is one commit after that |
+| [net/](net/) | the network: examples, model, losses, training, exam, cheating test, export |
 | [knock/record.py](knock/record.py) | drives a street in CARLA and saves it in KITTI's layout |
 | [knock/geometry.py](knock/geometry.py) | the frames, poses and routes behind it, tested without CARLA |
 | [knock/measure.py](knock/measure.py) | runs every experiment |
-| [monitor/](monitor/) | the C++ monitor, brought in as it was. Each change to it is one commit after that |
 | [results/](results/) | the CSV file behind every number |
 | [docs/](docs/) | the interactive page |
 
 ## Data and licences
 
-The code is under the MIT licence. The simulated pictures show [CARLA](https://github.com/carla-simulator/carla)'s own towns, which are shared under CC-BY (Dosovitskiy et al., *CARLA: An Open Urban Driving Simulator*, CoRL 2017). The opening scene of the page and its forest road are made from the [KITTI dataset](https://www.cvlibs.net/datasets/kitti/), © Karlsruhe Institute of Technology and Toyota Technological Institute at Chicago, under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/): non-commercial use only. The method follows Levinson and Thrun, *Automatic Online Calibration of Cameras and Lasers* (RSS 2013).
+The code is under the MIT licence. The simulated pictures show [CARLA](https://github.com/carla-simulator/carla)'s own towns, which are shared under CC-BY (Dosovitskiy et al., *CARLA: An Open Urban Driving Simulator*, CoRL 2017). The network's weights and the pictures of real roads are made from the [KITTI dataset](https://www.cvlibs.net/datasets/kitti/), © Karlsruhe Institute of Technology and Toyota Technological Institute at Chicago, under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/): non-commercial use only. The method follows Levinson and Thrun, *Automatic Online Calibration of Cameras and Lasers* (RSS 2013).

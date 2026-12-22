@@ -564,8 +564,10 @@ def whiskers(test, file):
     versions, soft = test["versions"], 'fill="#a9aeae"'
     colour = {"old": "#ff8a5c", "final": "#a9aeae", "repaired": "#7fd6a4", "network": "#5cc8ff"}
     false, half = {v: test[v]["alarms"][2] for v in versions}, {v: test[v]["half_that_matters"] for v in versions}
-    top, row, end = 112, 52, max(1, math.ceil(max(o["high"] for o in false.values()) / 5) * 5)
-    panels = ((210, 420, "False alarms in ten minutes", "nothing is wrong, so fewer is better", lambda v: v / end, [k * end / 5 for k in range(6)], {v: (o["rate"], o["low"], o["high"]) for v, o in false.items()}, lambda v: f"{v:.1f}", lambda v: f"{v:g}"),
+    most = max(o["high"] for o in false.values())
+    step = next((s for s in (0.5, 1, 2, 5, 10, 20) if most / s <= 5), 50)
+    top, row, end = 112, 52, math.ceil(most / step) * step
+    panels = ((210, 420, "False alarms in ten minutes", "nothing is wrong, so fewer is better", lambda v: v / end, [k * step for k in range(round(end / step) + 1)], {v: (o["rate"], o["low"], o["high"]) for v, o in false.items()}, lambda v: f"{v:.1f}", lambda v: f"{v:g}"),
               (740, 340, "Checks that notice 0.5°", "where the dots miss by 5 pixels or more", lambda v: v, [0, 0.25, 0.5, 0.75, 1], {v: (o["part"] / o["whole"], o["low"], o["high"]) for v, o in half.items()}, lambda v: f"{100 * v:.0f}%", lambda v: f"{100 * v:.0f}%"))
     low = top + len(versions) * row
     out = [text(28, top + i * row + 22, LABEL[v], f'fill="{colour[v]}" font-weight="600"') for i, v in enumerate(versions)]

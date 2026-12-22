@@ -209,3 +209,30 @@ a { color: inherit; }
   .film figcaption { flex-direction: column; align-items: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* The network, live */
+#live-view { aspect-ratio: 650 / 290; border-radius: 8px; margin-top: 24px; }
+.controls.live { grid-template-columns: repeat(3, 1fr); padding: 20px 0 0; }
+.controls.live .says { display: block; width: 100%; height: 48px; overflow: visible; }
+.controls.live .says line { stroke: var(--speed); stroke-width: 6; stroke-linecap: round; opacity: .5; }
+.controls.live .says circle { fill: var(--speed); }
+.controls.live .says text { fill: var(--speed); font-size: 17px; }
+#live .verdict { min-height: 62px; margin-top: 18px; max-width: 78ch; }
+button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 760px) { .controls.live { grid-template-columns: 1fr; gap: 14px; } }
+
+/* The network that cheated, and the third test */
+.caught, .versus { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 48px; margin: 8px 0 26px; }
+.caught h3, .versus h3 { font-size: 21px; margin: 24px 0 14px; }
+.caught svg, .versus svg { display: block; width: 100%; height: auto; overflow: visible; }
+.caught text, .versus text { fill: var(--soft); font-size: 15px; }
+.caught .axis, .versus .axis { stroke: var(--line); }
+.caught .knew { stroke: var(--soft); stroke-width: 2; stroke-dasharray: 6 6; }
+.caught circle { opacity: .7; }
+.caught circle.first { fill: var(--turn); } .caught circle.now { fill: var(--speed); }
+.caught figcaption { font-size: 18px; } .caught figcaption b { color: var(--text); }
+.versus .who { font-size: 18px; font-weight: 600; }
+.versus .range { stroke-width: 6; stroke-linecap: round; opacity: .45; }
+.versus .v-old { --own: var(--turn); } .versus .v-final { --own: var(--soft); } .versus .v-repaired { --own: var(--good); } .versus .v-network { --own: var(--speed); }
+.versus g .who, .versus g circle { fill: var(--own); } .versus g .range { stroke: var(--own); }
+@media (max-width: 760px) { .caught, .versus { grid-template-columns: 1fr; } }

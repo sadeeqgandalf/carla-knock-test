@@ -168,6 +168,45 @@
     <p class="verdict" id="kerb-says" aria-live="polite"></p>
     <p class="note">With that one step switched off, this road stays quiet. I don't count that as a fix yet: I found it by looking at a test drive, so it has to prove itself on new roads. On the other road, an old street with houses and parked cars close by, I haven't found the cause. My first version had been quiet there.</p>
   </section>
+
+  <section class="wide" id="live">
+    <h2>Then a network learned the job</h2>
+    <p class="lead">Nobody can write down by hand everything there is to see in a street. So I let a small network learn it, from photos that nobody labelled. It runs here, in your browser. Knock the camera and see what it says.</p>
+    <canvas id="live-view" role="img" aria-label="Two cyclists wait in front of the car. Laser dots are drawn on the photo and move with the sliders. A white line from each patch of dots shows where the network wants them."></canvas>
+    <div class="controls live">
+      <label class="turn"><span>Left or right <output id="live-side-out">0.0°</output></span><input type="range" id="live-side" min="-3" max="3" step="0.05" value="2"><svg id="live-side-says" class="says" aria-hidden="true"></svg></label>
+      <label class="turn"><span>Up or down <output id="live-level-out">0.0°</output></span><input type="range" id="live-level" min="-3" max="3" step="0.05" value="0"><svg id="live-level-says" class="says" aria-hidden="true"></svg></label>
+      <label class="turn"><span>Tilt <output id="live-tilt-out">0.0°</output></span><input type="range" id="live-tilt" min="-3" max="3" step="0.05" value="0"><svg id="live-tilt-says" class="says" aria-hidden="true"></svg></label>
+    </div>
+    <p class="verdict" id="live-verdict" aria-live="polite">Waking up the network…</p>
+    <div class="switch">
+      <button id="live-fix" disabled>Let it put the dots back</button>
+      <button id="live-knock">Knock it at random</button>
+      <button id="live-cover" aria-pressed="false">Cover the lens</button>
+    </div>
+    <p class="note">Every white line is one patch's vote: from where its dots are to where it wants them. The more a vote weighs, the brighter the line. <span id="live-time"></span></p>
+  </section>
+
+  <section>
+    <h2>The first network cheated</h2>
+    <p class="lead">It did well in every test I had. Then I covered the lens. Nobody can know how far a camera is turned from a black photo. The first network still knew almost half of it.</p>
+    <div class="caught">
+      <figure><h3>The first network</h3><svg id="black-first" role="img" aria-label="What the first network answers with a black photo, against the true turn. The answers rise with the truth."></svg><figcaption id="black-first-says"></figcaption></figure>
+      <figure><h3>The one you just tried</h3><svg id="black-now" role="img" aria-label="What the new network answers with a black photo, against the true turn. The answers stay level, whatever the truth."></svg><figcaption id="black-now-says"></figcaption></figure>
+    </div>
+    <p class="lead">For practice I had turned the dots, because that is easier than turning the photo. The right answer is the same. But a lidar measures in rings, and the rings are level on every road. Now they were turned too, so the network learned to read a part of the answer off the rings, without the photo.</p>
+    <p class="lead">With a clean lens it still worked. But in a real car the rings always look level. So with mud on the lens it said “all is well”, and was sure of it. A warning light must never do that. I turned the photo instead, and trained again.</p>
+  </section>
+
+  <section class="wide" id="third" hidden>
+    <h2>Nineteen roads that none of them had seen</h2>
+    <p class="lead" id="third-lead"></p>
+    <div class="versus">
+      <figure><h3>Nothing is wrong. How often does the light come on?</h3><svg id="third-false" role="img" aria-label="False alarms in ten minutes for each of the four versions, with their ranges"></svg></figure>
+      <figure><h3>The camera is half a degree out. How many checks notice?</h3><svg id="third-half" role="img" aria-label="Share of checks that notice half a degree for each of the four versions, with their ranges"></svg></figure>
+    </div>
+    <p class="note" id="third-note"></p>
+  </section>
 </main>
 
 <footer>Simulated streets: <a href="https://carla.org">CARLA</a> 0.9.16, whose towns are shared under CC-BY. Photos and laser data of the real roads, from the opening scene to the kerb: KITTI dataset, © Karlsruhe Institute of Technology and Toyota Technological Institute at Chicago, <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>. Changed: dots added and moved, motion removed and re-created.</footer>
@@ -179,5 +218,7 @@
 <script src="trap.js" type="module"></script>
 <script src="rail.js" type="module"></script>
 <script src="kerb.js" type="module"></script>
+<script src="live.js" type="module"></script>
+<script src="network.js" type="module"></script>
 </body>
 </html>
