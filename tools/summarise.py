@@ -1080,19 +1080,21 @@ def blame():
     twins = {axis: v["shared"] for axis, v in o["shared"]["check roads"]["27"].items()}
     driven = [v for v in o["whole_road"].values() if v["rules"] is not None]                                                       # the rules say nothing about a parked car
     rules, nets = max(abs(v["rules"]) for v in driven), max(abs(x) for v in driven for n in ("7", "14") for x in v[n])
+    lean = [sum(abs(x) for v in o["whole_road"].values() for n in ("7", "14") for x in v[n + kind]) / (4 * len(o["whole_road"])) for kind in ("", " brighter")]
     everyone = [v for q in each.values() for v in q.values()]
     easy = [v for v in everyone if v[0] <= 0.3]
     floor = median([v[1] for v in easy])
     few = lambda n: "one two three four five six seven eight nine ten".split()[n - 1]
-    if twins["tilt"] < 0.8 or nets < 3 * rules or on["other roads"][1] > 0.85 * on["other roads"][0] or max(abs(b - a) for a, b in easy) > 0.05:
+    if twins["tilt"] < 0.8 or nets < 3 * rules or on["other roads"][1] > 0.85 * on["other roads"][0] or max(abs(b - a) for a, b in easy) > 0.05 or abs(lean[1] - lean[0]) > 0.1 * lean[0]:
         raise SystemExit("blame(): the sentences below don't fit these numbers any more")
     out = {"photos": o["photos"], "shared": twins, "on": {k: [round(x, 3) for x in v] for k, v in on.items()}, "each": {kind: {n: [round(x, 3) for x in v] for n, v in q.items()} for kind, q in each.items()},
-           "whole_road": {n: {"rules": v["rules"], "networks": v["7"] + v["14"]} for n, v in o["whole_road"].items()}, "rules_most": rules, "networks_most": nets, "floor": round(floor, 3), "easy": {kind: count(q.values(), lambda v: v[0] <= 0.3) for kind, q in each.items()}}
+           "whole_road": {n: {"rules": v["rules"], "networks": v["7"] + v["14"]} for n, v in o["whole_road"].items()}, "lean": [round(x, 3) for x in lean], "rules_most": rules, "networks_most": nets, "floor": round(floor, 2), "easy": {kind: count(q.values(), lambda v: v[0] <= 0.3) for kind, q in each.items()}}
     blame_picture(out)
     return out, ("**Where I went wrong.** I had taken the error on known roads for the part that more roads can't remove. But a network learns its practice roads by heart, so that number is far too good. There are three sources of error (UDL 8.2, page 122), and I should have asked each of them:\n\n"
                  f"- **Variance:** does it change from one training to the next? Hardly. Two networks with different random starts share {100 * twins['tilt']:.0f}% of their squared error in the tilt, and {100 * twins['sideways']:.0f}% sideways. So averaging several of them wouldn't help much either (UDL 9.3.2, page 146).\n"
                  f"- **Noise:** is my label wrong? For the tilt, no. With nothing wrong, the networks read some roads as tilted from beginning to end, by up to {nets:.1f}°, and they agree with each other. The rules, which work in a completely different way, never read more than {math.ceil(100 * rules) / 100:.2f}° on those roads.\n"
                  "- **Bias:** what every network gets wrong that is made and trained like this one. That's what is left.\n\n"
+                 f"What makes them lean I don't know yet. The road where they lean most has deep shade on one side, and a tilt can only be seen from both. So I lifted the shadows and asked again: {lean[1]:.2f}° on average instead of {lean[0]:.2f}°. It isn't the shade.\n\n"
                  "![Left: two networks miss the tilt of the same photos in the same way. Right: more practice roads help on the roads where the network does badly, and not on the others](../docs/blame.svg)\n\n"
                  f"**More roads still help where it does badly.** The networks from 7 and from 14 roads have never seen {len(each['other roads'])} of the other practice roads either, so those became a second exam. There, twice the roads brought {on['other roads'][0]:.2f}° down to {on['other roads'][1]:.2f}°. Where the network already is at about {floor:.2f}°, more roads change nothing. {few(out['easy']['check roads']).capitalize()} of my ten check roads are like that, but only {few(out['easy']['other roads'])} of the other {len(each['other roads'])}.\n\n"
                  f"So I wouldn't send a driver out for more streets like these, but I would for those where the network still fails. And to get below {floor:.2f}°, the recipe has to change: the loss, the turns it practises with, the size of the photo. [unseen.py](unseen.py)\n")

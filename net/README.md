@@ -171,6 +171,8 @@ That rule makes a prediction, and it can be checked without driving anywhere: pr
 - **Noise:** is my label wrong? For the tilt, no. With nothing wrong, the networks read some roads as tilted from beginning to end, by up to 0.5°, and they agree with each other. The rules, which work in a completely different way, never read more than 0.08° on those roads.
 - **Bias:** what every network gets wrong that is made and trained like this one. That's what is left.
 
+What makes them lean I don't know yet. The road where they lean most has deep shade on one side, and a tilt can only be seen from both. So I lifted the shadows and asked again: 0.17° on average instead of 0.18°. It isn't the shade.
+
 ![Left: two networks miss the tilt of the same photos in the same way. Right: more practice roads help on the roads where the network does badly, and not on the others](../docs/blame.svg)
 
 **More roads still help where it does badly.** The networks from 7 and from 14 roads have never seen 13 of the other practice roads either, so those became a second exam. There, twice the roads brought 0.46° down to 0.35°. Where the network already is at about 0.25°, more roads change nothing. Four of my ten check roads are like that, but only two of the other 13.

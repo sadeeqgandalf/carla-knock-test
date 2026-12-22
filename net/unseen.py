@@ -17,6 +17,9 @@ Is the label to blame? With nothing wrong, the networks read some roads as tilte
 a completely different way. If the label were off, they would read the same tilt. Their side of it (--rules) comes from
 
     monitor/build/cdm monitor --drive DRIVE $(cat knock/repaired_settings.txt) --out results/net/rules/DRIVE.csv
+
+Where that tilt comes from I don't know yet. The road with the largest one has deep shade on one side, and a tilt needs
+both sides. So every road is read once more with its shadows lifted.
 """
 import argparse
 import csv
@@ -34,6 +37,19 @@ from train import fewer, split
 TILT = 2
 AXES = {"tilt": TILT, "sideways": 1, "up or down": 0}
 PAIRS = {7: ("roads_7", "roads_7_2"), 14: ("roads_14", "roads_14_2"), 27: ("plain", "plain_2")}       # two random starts each
+
+
+class Brighter(Roads):
+    """The same roads with their shadows lifted: a grey of 10 becomes 70, white stays white."""
+
+    def batch(self, which):
+        photo, dots, K = super().batch(which)
+        return (255 * (photo / 255) ** 0.4).round().byte(), dots, K
+
+
+def whole_road(net, road):
+    """The tilt it reads on a road where nothing is wrong."""
+    return round(answers(net, road, scenes(road.drives[0]), (0, 0, 0))[0][:, TILT].median().item(), 3)
 
 
 @torch.no_grad()
@@ -88,8 +104,8 @@ if __name__ == "__main__":
             out["shared"][kind][count] = {axis: shared(*found, k) for axis, k in AXES.items()}
             if kind == "other roads":
                 for name in names:
-                    road = Roads(a.roads, [name])
-                    out["whole_road"][name][count] = [round(answers(net, road, scenes(road.drives[0]), (0, 0, 0))[0][:, TILT].median().item(), 3) for net in nets]
+                    for key, kind_of in ((str(count), Roads), (f"{count} brighter", Brighter)):
+                        out["whole_road"][name][key] = [whole_road(net, kind_of(a.roads, [name])) for net in nets]
             if count == 27:
                 out["photos"] = [[round(x, 2), round(y, 2)] for one, two in zip(*found) for x, y in zip(one[:40, TILT].tolist(), two[:40, TILT].tolist())]     # 40 of every road, for the picture
             print(f"{count} roads, on the {kind}: off by {out['mean'][kind][count]}, " + ", ".join(f"{axis} {o['off']} of which {100 * o['shared']:.0f}% shared" for axis, o in out["shared"][kind][count].items()), flush=True)
