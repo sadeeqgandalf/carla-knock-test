@@ -1,0 +1,6 @@
+/data/
+/monitor/build/
+*.part
+.venv/
+__pycache__/
+.pytest_cache/
