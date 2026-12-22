@@ -251,6 +251,30 @@ TEST_F(MonitorTest, LooksFurtherOnlyOnceSomethingIsWrong) {
   EXPECT_GT(rotation_deg(offset_between(rig().T_cam_lidar, shy.suggested)), 1.0);
 }
 
+TEST_F(MonitorTest, ATurnStraightSidewaysNeedsASecondLookEveryTime) {
+  ImageEdgeParams fair;
+  fair.surroundings_px = 10;
+  fair.wide_gamma = 0.9f;
+  const std::vector<Frame> seen = synthetic_frames(rig(), 12, {}, fair);
+  MonitorOptions suspicious = small_options();
+  suspicious.min_agreement = 4.0;
+  suspicious.search.wide = far_search_defaults();
+  MonitorOptions always = suspicious;
+  always.always_look_further = true;
+
+  EXPECT_FALSE(check_calibration(seen, rig().camera, rig().T_cam_lidar, always).exceeds) << "nothing is wrong here";
+  for (const double yaw : {2.0, 2.5, 3.0}) {
+    const Pose turned = apply_offset(rig().T_cam_lidar, make_offset(0.0, yaw, 0.0));
+    const Check slipped = check_calibration(seen, rig().camera, turned, suspicious);
+    EXPECT_FALSE(slipped.exceeds) << "this is how it got past us";
+    EXPECT_LT(slipped.upright_beats_chance, 0.0) << "no upright outline sits on its edge any more";
+    EXPECT_GT(slipped.level_beats_chance, suspicious.min_agreement) << "but the level ones slid along theirs";
+    const Check caught = check_calibration(seen, rig().camera, turned, always);
+    EXPECT_TRUE(caught.exceeds);
+    EXPECT_NEAR(caught.error_deg, yaw, 0.1);
+  }
+}
+
 TEST(MonitorOptionsCheck, RejectsSettingsThatCanNeverProduceACheck) {
   const SyntheticRig rig = synthetic_rig();
   for (const int which : {0, 1, 2, 3, 4}) {

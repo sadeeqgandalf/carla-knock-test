@@ -10,7 +10,10 @@ Check check_calibration(FrameSpan frames, const Camera& camera, const Pose& T_ca
                         const MonitorOptions& options) {
   Check check;
   check.beats_chance = beats_chance(frames, camera, T_cam_lidar);
-  const bool look_later = options.search.use_wide && std::isfinite(check.beats_chance) && all_have_wide_maps(frames);
+  check.upright_beats_chance = beats_chance(frames, camera, T_cam_lidar, Outlines::kUpright);
+  check.level_beats_chance = beats_chance(frames, camera, T_cam_lidar, Outlines::kLevel);
+  const bool look_later = options.search.use_wide && !options.always_look_further && std::isfinite(check.beats_chance) &&
+                          all_have_wide_maps(frames);
 
   auto settle = [&](const Estimate& estimate) {
     check.estimate = estimate;

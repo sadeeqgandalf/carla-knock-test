@@ -253,6 +253,9 @@ MonitorOptions monitor_options(const Args& args) {
   options.checks_to_alarm = static_cast<int>(args.count("checks-to-alarm", static_cast<std::size_t>(options.checks_to_alarm)));
   options.checks_to_clear = static_cast<int>(args.count("checks-to-clear", static_cast<std::size_t>(options.checks_to_clear)));
   options.min_agreement = args.number("min-agreement", options.min_agreement);
+  const std::string further = args.str("look-further", "suspicious");
+  if (further != "suspicious" && further != "always") throw std::runtime_error("--look-further takes suspicious or always");
+  options.always_look_further = further == "always";
   options.search = search_options(args);
   options.baseline = args.offset("baseline");
   return options;
@@ -372,7 +375,7 @@ int cmd_monitor(const Args& args) {
   DriftMonitor monitor(calib.camera, calib.T_cam0_velo, options);
   std::ofstream out = open_csv(args.str("out"));
   out << "check,first_frame,last_frame,time_s,knocked,err_rx,err_ry,err_rz,error_deg,score_gain,exceeds,health,"
-         "agree_t,share_better,unsure,chance_t,lost\n"
+         "agree_t,share_better,unsure,chance_t,lost,chance_upright,chance_level\n"
       << std::setprecision(6);
 
   long first_alarm_frame = -1;
@@ -409,7 +412,8 @@ int cmd_monitor(const Args& args) {
     for (int k = 0; k < 3; ++k) out << ',' << rad2deg(check->error(k));
     out << ',' << check->error_deg << ',' << check->score_gain << ',' << (check->exceeds ? 1 : 0) << ','
         << health_name(check->health) << ',' << check->agreement.t << ',' << check->agreement.share_better << ','
-        << (check->unsure ? 1 : 0) << ',' << check->beats_chance << ',' << (check->lost ? 1 : 0) << '\n';
+        << (check->unsure ? 1 : 0) << ',' << check->beats_chance << ',' << (check->lost ? 1 : 0) << ','
+        << check->upright_beats_chance << ',' << check->level_beats_chance << '\n';
   }
 
   std::cout << drive.size() << " frames, " << checks << " checks -> " << args.str("out") << "\n";
@@ -544,6 +548,8 @@ void usage() {
       "  --gamma 0.8                         reach of the camera edge map; 0.98 is the paper's value\n"
       "  --wide-gamma 0                      above 0: also search on a map that reaches further, and keep the better result.\n"
       "                                      With --surroundings this only improves the correction, never the verdict\n"
+      "  --look-further suspicious|always    with both: search further away only once something seems wrong, or at every\n"
+      "                                      check. A camera turned straight sideways needs always\n"
       "  --surroundings 0                    above 0: an edge counts only for how far it stands out within this many pixels\n"
       "  --brightness linear|log\n"
       "  --min-agreement 0                   ignore an error unless the frames back it this widely (see Agreement); with\n"

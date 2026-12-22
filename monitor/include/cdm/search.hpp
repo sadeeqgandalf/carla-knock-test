@@ -140,6 +140,6 @@ Agreement agreement(FrameSpan frames, const Camera& camera, const Pose& current,
 /// This needs edge maps with their surroundings subtracted (ImageEdgeParams::surroundings_px). There, points
 /// dropped at random earn nothing on average, so near zero means the points do not land on the picture's
 /// outlines at all. For other maps there is no telling, and it returns infinity.
-double beats_chance(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar);
+double beats_chance(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, Outlines outlines = Outlines::kAll);
 
 }  // namespace cdm

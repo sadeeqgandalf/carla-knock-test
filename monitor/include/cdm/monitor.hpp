@@ -37,6 +37,11 @@ struct MonitorOptions {
   /// pass unnoticed: from too far away the search ends anywhere, and no frame backs that.
   double min_agreement = 0.0;
 
+  /// When to look further away for a better calibration, if the frames carry wide maps: only once something seems
+  /// wrong, or at every check. A camera turned straight sideways keeps every level outline on its edge, so the
+  /// calibration in use can still beat chance, and the search nearby ends on some small bump. Then nothing seems wrong.
+  bool always_look_further = false;
+
   /// What the monitor reads on a calibration known to be good, taken when the
   /// sensors are set up. It is subtracted from every later estimate.
   Vec6 baseline = Vec6::Zero();
@@ -59,6 +64,8 @@ struct Check {
   Agreement agreement;           ///< how widely the frames back the best calibration close by over the one in use
   bool exceeds = false;          ///< error_deg >= alarm_deg and the frames back it, or the calibration is lost
   double beats_chance = 0.0;     ///< how clearly the calibration in use beats chance (infinite if the maps cannot tell)
+  double upright_beats_chance = 0.0;   ///< the same, counting only upright outlines; to explain a verdict, not to make it
+  double level_beats_chance = 0.0;     ///< and only level ones
   bool lost = false;             ///< it does not beat chance
   bool unsure = false;           ///< error_deg >= alarm_deg, but too few frames back it: the alarm stays as it was
   Health health = Health::kOk;   ///< state after this check
@@ -110,7 +117,8 @@ class DriftMonitor {
 ///
 /// If the frames come with a fair score (surroundings subtracted) and a wide map, it first decides from close
 /// by whether something is wrong. Only then does it look further away for what would put it right. So a place
-/// far off that happens to score well can never raise the alarm by itself.
+/// far off that happens to score well can never raise the alarm by itself. With always_look_further it can, if the
+/// frames back it: that is the price for noticing a camera turned straight sideways.
 Check check_calibration(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, const MonitorOptions& options);
 
 }  // namespace cdm

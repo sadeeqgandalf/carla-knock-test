@@ -20,7 +20,8 @@ bool all_have_wide_maps(FrameSpan frames) {
   return std::all_of(frames.begin(), frames.end(), [](const Frame& frame) { return frame.has_wide_map(); });
 }
 
-Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, EdgeMap map, int every) {
+Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, EdgeMap map, int every,
+                    Outlines outlines) {
   const Eigen::Matrix<float, 3, 4> M = camera.lidar_to_pixel(T_cam_lidar).cast<float>();
   const float min_depth = static_cast<float>(kMinDepthM);
 
@@ -47,12 +48,13 @@ Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_li
       const float v = (M(1, 0) * x + M(1, 1) * y + M(1, 2) * z + M(1, 3)) / depth;
       if (u < 0.f || v < 0.f || u > max_x || v > max_y) continue;
       const std::uint8_t kind = frame.lidar.kinds[static_cast<std::size_t>(i)];
+      const bool along = (kind & kAlongRing) != 0 && outlines != Outlines::kLevel;
+      const bool across = (kind & kAcrossRings) != 0 && outlines != Outlines::kUpright;
+      if (outlines != Outlines::kAll && !along && !across) continue;
       float reward = 0.f;
       if (one_map) {
         reward = sample_bilinear(vertical, u, v);
       } else {
-        const bool along = (kind & kAlongRing) != 0;
-        const bool across = (kind & kAcrossRings) != 0;
         if (along) reward = sample_bilinear(vertical, u, v);
         if (across) {
           const float level_edge = sample_bilinear(horizontal, u, v);

@@ -25,6 +25,10 @@ struct Frame {
 /// Which of a frame's edge maps a score reads.
 enum class EdgeMap { kSharp, kWide };
 
+/// Which lidar outlines a score counts. An outline only feels a slide across itself: a pole notices a camera
+/// turned sideways, a kerb one tilted up or down.
+enum class Outlines { kAll, kUpright, kLevel };
+
 Frame make_frame(const RgbImage& image, const LidarScan& scan, const LidarEdgeParams& lidar_params = {},
                  const ImageEdgeParams& image_params = {});
 
@@ -60,7 +64,7 @@ struct Alignment {
 /// answers a request for it with its sharp map.
 /// `every` = 4 looks at every fourth point only, for a quarter of the work.
 Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, EdgeMap map = EdgeMap::kSharp,
-                    int every = 1);
+                    int every = 1, Outlines outlines = Outlines::kAll);
 
 inline double alignment_score(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar,
                               EdgeMap map = EdgeMap::kSharp, int every = 1) {
