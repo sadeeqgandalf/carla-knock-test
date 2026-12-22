@@ -193,6 +193,13 @@ If mud covers the lens, the network says "not turned, give or take a lot". That 
 - **It reads too little of a tilt**: <!-- begin tilt -->92% of it<!-- end tilt -->.
 - **It only looks for turning.** A camera that slid a few centimetres to the side is not in its practice.
 
+## What I'd do next
+
+- **Other cars first.** Everything here is one car in one city by day. I'd want to know how badly it does on [nuScenes](https://www.nuscenes.org/), with rain, night, and a lidar with half as many lasers.
+- **A camera that slid.** A turn moves all dots alike, a slide moves the near ones most. The votes could tell the two apart, but practice would need both.
+- **The loss as it is in the book**, from the start.
+- **The time on a car's own computer.** So far it's from a laptop.
+
 ## Do it again
 
 A laptop is enough. I used an RTX 3050 with 4 GB of memory, where the 40 minutes of the two runs were <!-- begin steps -->16,686 and 8,533<!-- end steps --> steps. The clock ends a run, so a faster card gives more practice. With `--steps` instead of `--minutes` it is the same everywhere.
