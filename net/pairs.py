@@ -140,9 +140,11 @@ def random_window(n, most=(3.0, 8.0, 3.0), device="cuda"):
     return turn(w) @ straight(n, device)
 
 
-def random_knock(n, most=3.5, device="cuda"):
-    """Half of them anywhere up to 3.5 degrees on each axis, a third small, the rest straight along one axis."""
+def random_knock(n, most=3.5, device="cuda", flat=False):
+    """Half of them anywhere up to 3.5 degrees on each axis, a third small, the rest straight along one axis. If `flat`, all of them anywhere."""
     w = (torch.rand(n, 3, device=device) * 2 - 1) * most
+    if flat:
+        return w
     kind = torch.rand(n, device=device)
     small = torch.randn(n, 3, device=device) * 0.6
     one = F.one_hot(torch.randint(3, (n,), device=device), 3) * w

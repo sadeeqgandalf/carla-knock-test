@@ -534,7 +534,7 @@ def moved(test):
     shown = table(["The bar", "repaired rules", "network", "both have to say so"], [[f"**{b} pixels**, as tested" if b == 5 else f"{b} pixels", *(say(out[b][k]) for k in ("repaired", "network", "both"))] for b in bars])
     facts = {"bars": {str(b): o for b, o in out.items()}, "wrong": {v: len(q) for v, q in wrong.items()}, "together": len(wrong["repaired"] & wrong["network"]), "checks": sum(len(w) for w in watch["network"].values()), "reads": {k: round(x, 1) for k, x in reads.items()}, "turns": len(pairs)}
     lower, tested = out[4.5], out[5]
-    said = (f"**It reads a turn a little too small.** Of half a degree it sees {reads['up or down']:.0f}% when the camera turns up or down, {reads['sideways']:.0f}% when it turns sideways, and {reads['tilt']:.0f}% of a tilt. So a turn just over the bar comes out just under it. "
+    said = (f"**It reads a small turn a little too small.** Of half a degree it sees {reads['up or down']:.0f}% when the camera turns up or down, {reads['sideways']:.0f}% when it turns sideways, and {reads['tilt']:.0f}% of a tilt. So a turn just over the bar comes out just under it. "
             f"The rules noticed {len(near)} turns that the network missed, and it read {sum(n >= 4 for n in near)} of those as 4 to 5 pixels.\n\n"
             f"**Lowering the bar doesn't rescue it.** At 4.5 pixels it notices {100 * lower['network'][1]:.0f}%, almost as many as the rules, but then it raises {lower['network'][0]} false alarms instead of {tested['network'][0]}.\n\n![False alarms against turns noticed, with the bar at seven heights](../docs/bar.svg)\n\n"
             f"<details>\n<summary>The same as a table</summary>\n\n{shown}\n</details>\n\n"
@@ -542,6 +542,52 @@ def moved(test):
             f"On the motorway everything runs along the road, so nothing tells the rules that the camera has turned sideways. The network got every check there right. Between hedges in glaring sun it was the other way round. "
             f"If the light needed both of them, it would have stayed off on {'all' if not tested['both'][0] else 'most of the'} 19 roads, and with the bar at 4.5 pixels it would still notice {100 * lower['both'][1]:.0f}%. But I saw that after reading the results. So it's an idea for the next test, not a result of this one, and none against {tested['repaired'][0]} is too few to tell apart anyway.\n")
     return facts, shown, said
+
+
+def by_the_book(turn, margin, flat=False):
+    """The share of a turn that a perfect learner would see. The loss is lowest at the average of all turns that are still possible (UDL 5.3, page 61),
+    each counted as often as it came up in practice: random_knock in net/pairs.py. Nothing here is fitted to the network."""
+    x = numpy.linspace(-3.5, 3.5, 1401)
+    even, small, none = numpy.ones_like(x), numpy.exp(-x ** 2 / (2 * 0.6 ** 2)), numpy.isclose(x, 0) * 1.0
+    even, small = even / even.sum(), small / small.sum()
+    often = even if flat else 0.5 * even + 0.33 * small + 0.17 * (even / 3 + none * 2 / 3)          # straight along one axis: two of three turns are zero
+    error, weight = numpy.polynomial.hermite_e.hermegauss(41)                                       # every error the photo may lead to, and how likely it is
+
+    def says(truth):
+        possible = numpy.exp(-(truth + margin * error[:, None] - x) ** 2 / (2 * margin ** 2)) * often
+        return (possible @ x / possible.sum(1)) @ weight / weight.sum()
+    return (says(turn) - says(-turn)) / (2 * turn)
+
+
+def timid():
+    """Why the network reads small turns too small: what timid.py measured, beside what the loss and the practice turns ask for."""
+    file = RESULTS / "net/timid.json"
+    if not file.exists():
+        return None, ""
+    found = json.loads(file.read_text())
+    nets, tested = found["nets"], found["nets"]["tested"]["tilt"]
+    evenly = [o["tilt"] for name, o in nets.items() if name.startswith("flat")]
+    book = [round(by_the_book(1, s), 3) for s, _ in tested]
+    text = lambda x, y, words, extra="": f'<text x="{x:.0f}" y="{y:.0f}" {extra}>{words}</text>'
+    X, Y = lambda s: 90 + (s - 0.15) / 0.3 * 660, lambda share: 96 + (1.02 - share) / 0.32 * 330
+    line = lambda flat: " ".join(f"{X(s):.0f},{Y(by_the_book(1, s, flat)):.0f}" for s in numpy.arange(0.15, 0.4501, 0.02))
+    drawn = [text(90, 40, "How much of a tilt it sees", 'font-size="22" font-weight="600" fill="#f3f1ec"'), text(90, 66, "every dot is an eighth of the photos, from the surest to the least sure", 'fill="#a9aeae"')]
+    drawn += [f'<line x1="90" x2="750" y1="{Y(v):.0f}" y2="{Y(v):.0f}" stroke="#2f3537"/>{text(80, Y(v) + 5, f"{100 * v:.0f}%", 'text-anchor="end" fill="#a9aeae"')}' for v in (0.7, 0.8, 0.9, 1)]
+    drawn += [text(X(s), 456, f"{s}°", 'text-anchor="middle" fill="#a9aeae"') for s in (0.2, 0.3, 0.4)] + [text(750, 484, "its own give or take, for the tilt", 'text-anchor="end" fill="#a9aeae"')]
+    drawn += [f'<polyline points="{line(False)}" fill="none" stroke="#a9aeae" stroke-width="2.5"/>', text(X(0.45) + 12, Y(by_the_book(1, 0.45)) - 2, "a perfect learner,", 'fill="#a9aeae"'), text(X(0.45) + 12, Y(by_the_book(1, 0.45)) + 18, "same practice", 'fill="#a9aeae"')]
+    drawn += [f'<circle cx="{X(s):.0f}" cy="{Y(share):.0f}" r="7" fill="#5cc8ff"/>' for s, share in tested] + [text(X(tested[2][0]) - 6, Y(tested[2][1]) + 40, "the network", 'text-anchor="end" font-size="18" font-weight="600" fill="#5cc8ff"')]
+    if evenly:
+        drawn += [f'<polyline points="{line(True)}" fill="none" stroke="#a9aeae" stroke-width="2.5" stroke-dasharray="3 7"/>', text(X(0.45) + 12, Y(1) + 5, "with even turns", 'fill="#a9aeae"')]
+        drawn += [f'<circle cx="{X(s):.0f}" cy="{Y(share):.0f}" r="7" fill="none" stroke="#7fd6a4" stroke-width="3"/>' for o in evenly for s, share in o]
+    (ROOT / "docs/timid.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 506" font-family="Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f3f1ec"><rect width="920" height="506" rx="12" fill="#0f1112"/>' + "".join(drawn) + "</svg>\n")
+    quarter, seen = by_the_book(0.25, tested[3][0]), nets["tested"]["small"]["tilt"]["0.25"]
+    said = (f"The line isn't fitted. It's calculated from the loss and from the turns that the network practised with. The dots are the network itself, on {found['photos']:,} photos of ten roads it never practised on, sorted by how sure it is. "
+            f"A perfect learner would see {100 * book[0]:.0f}% of a tilt where the photo is clear and {100 * book[-1]:.0f}% where it isn't. Mine sees {100 * tested[0][1]:.0f}% and {100 * tested[-1][1]:.0f}%. "
+            f"So most of this isn't a mistake of the network. It does what I asked for, and I asked for the wrong thing. Not all of it fits, though: of a tilt by a quarter of a degree a perfect learner would see only {100 * quarter:.0f}%, and mine sees {100 * seen:.0f}%.\n\n")
+    if not evenly:
+        said += ("**The test for this explanation**, written down before the training: practise again with turns spread evenly, without the extra helping of small ones. Then a perfect learner would see 100% of a tilt, however unsure it is. "
+                 "If my network still sees much less where it's unsure, the explanation is wrong.\n")
+    return {"photos": found["photos"], "tested": tested, "book": book}, said
 
 
 def leaning(known, new, day="2011_09_26"):
@@ -584,6 +630,24 @@ def promise(test):
     text += f"\n\nA whole check, {both['stretch']} times as wide as it says: **{100 * one['part'] / one['whole']:.0f}** of 100 ({100 * one['low']:.0f} to {100 * one['high']:.0f}), and {100 * was['part'] / was['whole']:.0f} as it is. "
     text += "Still too sure." if one["high"] < 0.68 else "More modest than it has to be." if one["low"] > 0.68 else "So that number held too."
     return text + " In brackets: the 95% range.\n"
+
+
+def cautious(test, out):
+    """What the honest margin of a whole check would have changed on the blind roads. The tested program didn't have it yet, so this is worked out from what the network said about every photo."""
+    lenses, drives, stretch = json.loads((test["folder"] / "lenses.json").read_text()), out["network"]["each"], out["together"]["stretch"]
+    where, before, after, checks = {}, 0, 0, 0
+    for d in drives:
+        photos, seen, limit = rows(test["folder"] / f"network/photos/{d}.csv"), rows(test["folder"] / f"network/{d}.csv"), math.radians(ALARM) * lenses[d[:10]]["f"]
+        lost = []
+        for c in seen:
+            some = [known(r) for r in photos if c["first_frame"] <= r["frame"] <= c["last_frame"]]
+            lost.append(stretch * margin_px([[sum(m[a][b] for m in some) for b in range(3)] for a in range(3)], lenses[d[:10]]) >= limit)
+        where |= {d: sum(lost)} if any(lost) else {}
+        checks, before = checks + len(seen), before + len(lights(seen)[0])
+        after += len(lights([{**c, "unsure": 1, "exceeds": 0} if q else c for c, q in zip(seen, lost)])[0])
+    wrong = [d for d in where if drives[d]["alarms"]]
+    return (f"On the {len(drives)} blind roads it would have changed {sum(where.values())} of {checks:,} checks to \"I can't tell\", on {len(where)} road{'' if len(where) == 1 else 's'}, and {'no light' if before == after else f'{abs(before - after)} lights'}."
+            + (f" {'One of the two' if len(where) == 2 and len(wrong) == 1 else 'That'} is a road where the network also raised a false alarm. So it does know where it stands on thin ice." if wrong else ""))
 
 
 def known(r):
@@ -1003,7 +1067,7 @@ def main():
             spent = net["time"]["int8"]
             facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
         fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "lean": leaning(rehearsed, last), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
-                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "ablation": ablation()[1], "worth": worth_table, "clear": f"even {rehearsed['together']['stretch']} times as wide, the margin of a whole check was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
+                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "ablation": ablation()[1], "worth": worth_table, "clear": cautious(THIRD, last) if last else f"With a clean lens it would change no check: even {rehearsed['together']['stretch']} times as wide, the margin was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5.", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
     if last:
         text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x), "### With the bar at other heights\n", "Worked out after the results were read. 5 pixels is the height that was tested.\n", moved_table]
     if rehearsed:
@@ -1050,7 +1114,7 @@ def main():
             news = (f"I ran four versions on {len(last['drives'])} recorded drives from [KITTI](https://www.cvlibs.net/datasets/kitti/), a public dataset of drives around Karlsruhe, {last['minutes']:.0f} minutes in all. Nobody had looked at these drives before. "
                     f"First nothing was wrong with the camera, so every alarm is a false one. Then I turned the camera by half a degree, in software, and counted how many checks notice.\n\n![Four versions, one dot each with its range](docs/third.svg)\n\n{verdict(last)}")
             net_half, net_false, rules_half = last["network"]["half_that_matters"], last["network"]["alarms"][2], last["repaired"]["half_that_matters"]
-            fill(ROOT / "net/README.md", {"blind": f"There it raised {net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'} in {net_false['minutes']:.0f} minutes on watch. It noticed {net_half['part']} of {net_half['whole']} turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).\n", "promise": promise(last), "moved": moved_said})
+            fill(ROOT / "net/README.md", {"blind": f"There it raised {net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'} in {net_false['minutes']:.0f} minutes on watch. It noticed {net_half['part']} of {net_half['whole']} turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).\n", "promise": promise(last), "moved": moved_said, "timid": timid()[1]})
             fill(ROOT / "knock/third_test.md", {"kept": kept(last)})
             fill(ROOT / "README.md", {"outcome": f"each raised {net_false['events']} false alarms in {net_false['minutes']:.0f} minutes, where my first version raised {last['old']['alarms'][2]['events']}. The rules notice small knocks a little better: {100 * rules_half['part'] / rules_half['whole']:.0f}% of the half-degree turns that matter, against {100 * net_half['part'] / net_half['whole']:.0f}%."})
         else:

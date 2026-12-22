@@ -171,6 +171,24 @@ TEST(LearnedMonitorTest, MudOnTheLensIsNotAllIsWell) {
   EXPECT_EQ(check->health, Health::kDrifted) << "seeing nothing is no reason to switch the light off";
 }
 
+TEST(LearnedMonitorTest, NeighbouringPhotosShareTheirMistakes) {
+  // Added up, these photos claim to know the turn to within 2 pixels. That would be enough to clear the camera.
+  // But they all show the same street, so it's rather 7, and then the only honest answer is "I can't tell".
+  MonitorOptions options;
+  options.window = 25;
+  options.hop = 5;
+  const Camera c = camera();
+  const double one_deg_px = give_or_take_px({Vec3::Zero(), Mat3::Identity()}, c), limit_px = deg2rad(options.alarm_deg) * c.focal_px();
+  for (const double claimed : {0.1, 0.4}) {   // of what counts as knocked
+    const double each_deg = claimed * limit_px / one_deg_px * 5.0;   // 25 photos: five times as exact as one, by their own account
+    LearnedMonitor monitor(c, options);
+    std::optional<Check> check;
+    for (int i = 0; i < 25; ++i) check = monitor.push({Vec3::Zero(), Mat3::Identity() / (each_deg * each_deg)});
+    ASSERT_TRUE(check);
+    EXPECT_EQ(check->unsure, claimed * kSharedMistakes >= 1.0) << "claimed " << claimed * limit_px << " pixels";
+  }
+}
+
 TEST(LearnedMonitorTest, TheLightNeedsTwoBadChecksInARow) {
   MonitorOptions options;
   options.window = 4;

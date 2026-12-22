@@ -122,6 +122,7 @@ if __name__ == "__main__":
     a.add_argument("--rate", type=float, default=2e-3)
     a.add_argument("--start", type=Path, help="go on from these weights instead of from random ones")
     a.add_argument("--plain", action="store_true", help="the loss exactly as in the book, without patience. It did a little better, see net/README.md")
+    a.add_argument("--flat", action="store_true", help="turns anywhere up to 3.5 degrees, without the extra helping of small ones. Is that what makes it timid? See timid.py")
     a.add_argument("--turn", choices=["photo", "dots"], default="photo", help="what gets turned in practice. In a car it is the photo")
     a.add_argument("--view", type=float, nargs=3, default=(3.0, 8.0, 3.0), help="how far the whole view turns at random, in degrees")
     a.add_argument("--strangers", type=int, default=2, help="so many of every batch get the photo of another road")
@@ -145,7 +146,7 @@ if __name__ == "__main__":
     batches = feeder(roads, a.batch, seed=a.seed)
     vote_loss = bell_curve_loss if a.plain else patient_bell_curve_loss
 
-    log = {"weights": sum(p.numel() for p in net.parameters()), "minutes": a.minutes, "photos": len(roads), "roads": practise, "plain": a.plain, "seed": a.seed, "turn": a.turn, "view": a.view, "strangers": a.strangers, "same": a.same, "last": a.last, "batch": a.batch, "start": a.start and a.start.parent.name, "steps": [], "started": time.time()}
+    log = {"weights": sum(p.numel() for p in net.parameters()), "minutes": a.minutes, "photos": len(roads), "roads": practise, "plain": a.plain, "flat": a.flat, "seed": a.seed, "turn": a.turn, "view": a.view, "strangers": a.strangers, "same": a.same, "last": a.last, "batch": a.batch, "start": a.start and a.start.parent.name, "steps": [], "started": time.time()}
     start, step, running = time.time(), 0, []
     while True:
         minute = (time.time() - start) / 60
@@ -170,7 +171,7 @@ if __name__ == "__main__":
             group["lr"] = a.rate * (min(1, step / 300) * 0.5 * (1 + math.cos(math.pi * min(1, gone))) + 0.002)
         batch = send(batches.get())
         n, own = len(batch[0]), len(batch[0]) - a.strangers      # the last few of the batch swap photos, so nothing fits
-        photo, dots, truth_slide, truth = example(batch, random_window(n, a.view), random_knock(n), variety=not a.same, turned=a.turn)
+        photo, dots, truth_slide, truth = example(batch, random_window(n, a.view), random_knock(n, flat=a.flat), variety=not a.same, turned=a.turn)
         photo = torch.cat([photo[:own], photo[own:].roll(1, 0) if a.strangers > 1 else photo[own:]])
         with torch.autocast("cuda", dtype=torch.bfloat16):
             slide, log_var, fits = net(photo, dots)

@@ -66,6 +66,11 @@ TurnEstimate combine(const std::deque<TurnEstimate>& answers);
 /// lens the network answers "not turned, give or take many degrees", and that must not pass for "all is well".
 double give_or_take_px(const TurnEstimate& answer, const Camera& camera);
 
+/// A check adds up 25 photos as if each made its own mistakes. But neighbours show almost the same street and share
+/// theirs, so the margin of a check has to be this many times as wide. Found on ten roads, before the 19 of the third
+/// blind test were opened, and there it held: 71 of 100 checks lay inside, where 68 should. See net/README.md.
+constexpr double kSharedMistakes = 3.42;
+
 /// The network itself, in ONNX Runtime. Only there if the library was built with CDM_NETWORK.
 class TurnNetwork {
  public:

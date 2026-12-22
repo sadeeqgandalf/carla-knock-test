@@ -108,7 +108,7 @@ There it raised 2 false alarms in 47 minutes on watch. It noticed 243 of 281 tur
 I had hoped for another answer, so I looked for the reason. None of this was planned before the test.
 
 <!-- begin moved -->
-**It reads a turn a little too small.** Of half a degree it sees 97% when the camera turns up or down, 92% when it turns sideways, and 93% of a tilt. So a turn just over the bar comes out just under it. The rules noticed 27 turns that the network missed, and it read 20 of those as 4 to 5 pixels.
+**It reads a small turn a little too small.** Of half a degree it sees 97% when the camera turns up or down, 92% when it turns sideways, and 93% of a tilt. So a turn just over the bar comes out just under it. The rules noticed 27 turns that the network missed, and it read 20 of those as 4 to 5 pixels.
 
 **Lowering the bar doesn't rescue it.** At 4.5 pixels it notices 93%, almost as many as the rules, but then it raises 4 false alarms instead of 2.
 
@@ -135,6 +135,18 @@ I had hoped for another answer, so I looked for the reason. None of this was pla
 
 On the motorway everything runs along the road, so nothing tells the rules that the camera has turned sideways. The network got every check there right. Between hedges in glaring sun it was the other way round. If the light needed both of them, it would have stayed off on all 19 roads, and with the bar at 4.5 pixels it would still notice 92%. But I saw that after reading the results. So it's an idea for the next test, not a result of this one, and none against 2 is too few to tell apart anyway.
 <!-- end moved -->
+
+### Why is it so timid?
+
+For one photo, many turns are possible, and the loss is lowest at their average (UDL 5.3, page 61). In practice a third of all turns were small on purpose, and some were zero. So where the photo leaves a doubt, that average lies closer to zero than the truth. If that is the reason, the network must see less of a turn where it is less sure. It does. [timid.py](timid.py)
+
+![How much of a tilt the network sees, by how sure it is, beside what a perfect learner would see](../docs/timid.svg)
+
+<!-- begin timid -->
+The line isn't fitted. It's calculated from the loss and from the turns that the network practised with. The dots are the network itself, on 1,092 photos of ten roads it never practised on, sorted by how sure it is. A perfect learner would see 97% of a tilt where the photo is clear and 87% where it isn't. Mine sees 95% and 84%. So most of this isn't a mistake of the network. It does what I asked for, and I asked for the wrong thing. Not all of it fits, though: of a tilt by a quarter of a degree a perfect learner would see only 78%, and mine sees 90%.
+
+**The test for this explanation**, written down before the training: practise again with turns spread evenly, without the extra helping of small ones. Then a perfect learner would see 100% of a tilt, however unsure it is. If my network still sees much less where it's unsure, the explanation is wrong.
+<!-- end timid -->
 
 ## Would more roads help?
 
@@ -178,13 +190,15 @@ On the ten new roads, 25 photos were worth as much as 2.7 that make their own mi
 | 3.42 times as wide | 67% (46 to 80) | 97% (80 to 100) |
 <!-- end together -->
 
-The answers stay as they are. What was wrong is how sure the sum is of itself, and one number repairs that too. With a clean lens it would change no check: <!-- begin clear -->even 3.42 times as wide, the margin of a whole check was 2.1 pixels at most on these ten roads, and "I can't tell" starts at 5<!-- end clear -->. Behind a dirty lens it matters, because there the margin decides. I found this while the blind test was running, so the tested program doesn't have the repair yet. The new roads show whether the number holds.
+The answers stay as they are. What was wrong is how sure the sum is of itself, and one number repairs that too. I found it while the blind test was running, wrote it into the plan, and the new roads had to show whether it holds. It held, so the program in the car uses it since then. The tested one did not.
 
 <!-- begin promise -->
 On the 19 roads of the blind test, with nothing wrong, so many of 100 answers lay inside the give or take: up or down **57** (52 to 62), sideways **68** (63 to 72), tilt **68** (63 to 73). So for up or down it's still too sure of itself. Or KITTI's own calibration is a little off there. This count can't tell the two apart. 
 
 A whole check, 3.42 times as wide as it says: **71** of 100 (66 to 76), and 26 as it is. So that number held too. In brackets: the 95% range.
 <!-- end promise -->
+
+What does it change? With mud on the lens, a lot: there the margin decides. With a clean one, hardly anything. <!-- begin clear -->On the 19 blind roads it would have changed 7 of 1,877 checks to "I can't tell", on 2 roads, and no light. One of the two is a road where the network also raised a false alarm. So it does know where it stands on thin ice.<!-- end clear -->
 
 ### Is a part of the error KITTI's?
 

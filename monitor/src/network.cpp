@@ -216,7 +216,7 @@ std::optional<Check> LearnedMonitor::push(const TurnEstimate& answer) {
   check.error -= options_.baseline;
   check.error_deg = rotation_deg(check.error);
   check.dots_px = dots_off_px(camera_, check.error.head<3>());
-  check.unsure = give_or_take_px(sum_, camera_) >= deg2rad(options_.alarm_deg) * camera_.focal_px();
+  check.unsure = kSharedMistakes * give_or_take_px(sum_, camera_) >= deg2rad(options_.alarm_deg) * camera_.focal_px();
   check.exceeds = !check.unsure && over_limit(check, camera_, options_);
   check.health = alarm_.update(check, options_);
   return check;
