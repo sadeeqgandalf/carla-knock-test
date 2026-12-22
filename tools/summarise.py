@@ -392,7 +392,10 @@ def main():
         alarms, misread, late = second["alarms"], {v: percent(*c) for v, c in second["checks"].items()}, second["knocks"]["final"]["1"]
         short = (f"**Better, not solved.** On roads it had never seen, false alarms went from {alarms['old']} drives to {alarms['final']}, and healthy checks that read as knocked from {misread['old']} to {misread['final']}. Real knocks are still noticed: "
                  f"{percent(*second['errors']['final']['1'])} of checks see one of 1°, and when it came half-way down the road, the alarm followed on {late['found']} of the {late['quiet']} drives that had been quiet. Ten drives are few, so the checks say more than the drives. What still fools it is [further down](#what-it-still-cant-do).")
-        fill(ROOT / "README.md", {"short": short, "blind": second_tables[0], "first": told, "cone": cone, "causes": causes(speed, wall, place_count, vote, away)})
+        shares = {v: [100 * large[f"{v} {deg}"][0] / large[f"{v} {deg}"][2] for deg in (2, 3, 5, 10)] for v in ("old", "final")}
+        span = {v: f"{min(s):.0f}% to {max(s):.0f}%" for v, s in shares.items()}
+        price = f"There is a price: on the 27 real drives seen by then, {span['final']} of checks notice a knock of 2° to 10°. With the first monitor it was {span['old']}."
+        fill(ROOT / "README.md", {"short": short, "big": price, "blind": second_tables[0], "first": told, "cone": cone, "causes": causes(speed, wall, place_count, vote, away)})
         fill(ROOT / "docs/index.html", {"result": f'  <p class="result">My monitor is there to warn when the camera gets knocked. It cried wolf, and a simulator showed me why. On ten real roads it had never seen, false alarms went from <b>{alarms["old"]}</b> to <b>{alarms["final"]}</b>, and wrong readings from <b>{misread["old"]}</b> of checks to <b>{misread["final"]}</b>.</p>\n'})
     print((RESULTS / "README.md").read_text())
 

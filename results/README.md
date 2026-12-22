@@ -85,6 +85,17 @@ The final settings on the 27 real drives seen before the second blind test, then
 | edges need not stand out from their surroundings | 31 of 264 (12%) | 3.9° | 193 of 264 (73%) | 0.14° |
 | beams not traced from their own laser | 16 of 264 (6%) | 1.1° | 220 of 264 (83%) | 0.15° |
 
+## Big knocks
+
+Far larger than any the settings were chosen on, on the same 27 real drives. One check each.
+
+| knock | flagged, before | flagged, all six fixes | corrected to within 0.3°, before | corrected to within 0.3°, all six fixes |
+|---|---|---|---|---|
+| 2° | 362 of 366 (99%) | 252 of 264 (95%) | 154 of 366 (42%) | 160 of 264 (61%) |
+| 3° | 362 of 366 (99%) | 247 of 264 (94%) | 102 of 366 (28%) | 123 of 264 (47%) |
+| 5° | 365 of 366 (100%) | 256 of 264 (97%) | 67 of 366 (18%) | 85 of 264 (32%) |
+| 10° | 365 of 366 (100%) | 260 of 264 (98%) | 27 of 366 (7%) | 44 of 264 (17%) |
+
 ## Where the lasers sit
 
 Height above the point the scan is measured from, found from the scan itself (`cdm lasers`).

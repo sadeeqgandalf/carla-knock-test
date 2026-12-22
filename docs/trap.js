@@ -73,11 +73,12 @@ chart(svg, 300, (W, H, narrow) => {
   place();
 });
 
+const noticed = (which) => Math.round((100 * big[which][0]) / big[which][2]);
 $("trap-deg").textContent = `${Math.round(t.reads.before)}°`;
 $("trap-note").textContent = `The score added up the strength of the picture's edges under every dot. Leaves have edges everywhere, so sliding dots onto them paid, and so did turning more dots into the picture. ` +
   `Now an edge only counts for how far it stands out from the ${t.radius} pixels around it. On the same 25 scenes the monitor reads ${t.reads.after.toFixed(1)}°. ` +
   `Zero now means no better than chance, and a calibration that scores like that is wrong, however far out it is.` +
-  (big ? ` That matters for big knocks: ${Math.round((100 * big["final 5"][0]) / big["final 5"][2])}% of those of 5° are noticed, far bigger than any I tuned the monitor on.` : "");
+  (big ? ` That is how it notices big knocks, too: ${noticed("final 5")}% of checks see one of 5°, far bigger than any I tuned it on. Before, ${noticed("old 5")}% did.` : "");
 const show = () => { draw(); place(); };
 slider.addEventListener("input", show);
 new ResizeObserver(draw).observe(canvas);
