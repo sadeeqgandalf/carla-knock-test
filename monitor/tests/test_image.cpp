@@ -128,6 +128,53 @@ TEST(LogBrightness, ShadowEdgeGainsOnASunlitEdgeOfTheSameContrast) {
   EXPECT_GT(log_ratio, 0.7f);
 }
 
+TEST(SubtractSurroundings, AnEvenMapBecomesZeroUpToTheBorder) {
+  FloatImage map(20, 12, 7.f);
+  subtract_surroundings(map, 3);
+  for (const float v : map.data) EXPECT_NEAR(v, 0.f, 1e-5f);
+}
+
+TEST(SubtractSurroundings, MatchesTheAverageWorkedOutPixelByPixel) {
+  FloatImage map(23, 17);
+  for (int y = 0; y < map.height; ++y) {
+    for (int x = 0; x < map.width; ++x) map.at(x, y) = static_cast<float>((x * 37 + y * 101 + x * y * 13) % 97);
+  }
+  const FloatImage before = map;
+  const int radius = 4;
+  subtract_surroundings(map, radius);
+  for (int y = 0; y < map.height; ++y) {
+    for (int x = 0; x < map.width; ++x) {
+      double total = 0.0;
+      int count = 0;
+      for (int v = std::max(0, y - radius); v <= std::min(map.height - 1, y + radius); ++v) {
+        for (int u = std::max(0, x - radius); u <= std::min(map.width - 1, x + radius); ++u) {
+          total += static_cast<double>(before.at(u, v));
+          ++count;
+        }
+      }
+      EXPECT_NEAR(static_cast<double>(map.at(x, y)), static_cast<double>(before.at(x, y)) - total / count, 1e-4) << x << ',' << y;
+    }
+  }
+}
+
+TEST(CameraEdgeMaps, SurroundingsAreLeftInUnlessAskedFor) {
+  const RgbImage photo = synthetic_frame(synthetic_rig(), 1).image;
+  const CameraEdgeMaps plain = camera_edge_maps(photo);
+  EXPECT_FLOAT_EQ(plain.level, 0.f);
+
+  ImageEdgeParams params;
+  params.surroundings_px = 15;
+  const CameraEdgeMaps left = camera_edge_maps(photo, params);
+  EXPECT_GT(left.level, 0.f);
+  auto mean = [](const FloatImage& map) {
+    double total = 0.0;
+    for (const float v : map.data) total += static_cast<double>(v);
+    return total / static_cast<double>(map.data.size());
+  };
+  EXPECT_NEAR(0.5 * (mean(plain.vertical) + mean(plain.horizontal)), static_cast<double>(left.level), 1e-3);
+  EXPECT_LT(std::abs(mean(left.vertical)), 0.1 * mean(plain.vertical)) << "what is left averages out to about nothing";
+}
+
 TEST(CameraEdgeMaps, PlainModeKeepsASingleMapAndDirectionalModeSplitsIt) {
   RgbImage rgb(16, 12);
   for (int y = 0; y < 12; ++y) {

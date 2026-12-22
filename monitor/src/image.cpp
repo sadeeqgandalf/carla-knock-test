@@ -118,6 +118,33 @@ FloatImage log_brightness(const FloatImage& gray, float knee) {
   return out;
 }
 
+void subtract_surroundings(FloatImage& map, int radius) {
+  const int w = map.width;
+  const int h = map.height;
+  // sums(x, y) is the total of everything above and to the left, so any box takes four look-ups.
+  std::vector<double> sums(static_cast<std::size_t>(w + 1) * static_cast<std::size_t>(h + 1), 0.0);
+  auto sum_at = [&](int x, int y) -> double& {
+    return sums[static_cast<std::size_t>(y) * static_cast<std::size_t>(w + 1) + static_cast<std::size_t>(x)];
+  };
+  for (int y = 0; y < h; ++y) {
+    double row = 0.0;
+    for (int x = 0; x < w; ++x) {
+      row += static_cast<double>(map.at(x, y));
+      sum_at(x + 1, y + 1) = sum_at(x + 1, y) + row;
+    }
+  }
+  for (int y = 0; y < h; ++y) {
+    const int top = std::max(0, y - radius);
+    const int bottom = std::min(h, y + radius + 1);
+    for (int x = 0; x < w; ++x) {
+      const int left = std::max(0, x - radius);
+      const int right = std::min(w, x + radius + 1);
+      const double total = sum_at(right, bottom) - sum_at(left, bottom) - sum_at(right, top) + sum_at(left, top);
+      map.at(x, y) -= static_cast<float>(total / (static_cast<double>(right - left) * static_cast<double>(bottom - top)));
+    }
+  }
+}
+
 EdgeMapPair camera_edge_map_pair(const RgbImage& rgb, const ImageEdgeParams& params) {
   FloatImage gray = to_gray(rgb);
   if (params.log_intensity) gray = log_brightness(gray, params.log_knee);
@@ -136,6 +163,14 @@ EdgeMapPair camera_edge_map_pair(const RgbImage& rgb, const ImageEdgeParams& par
     CameraEdgeMaps maps;
     maps.vertical = spread_edges(first, params.alpha, gamma);
     if (params.directional) maps.horizontal = spread_edges(second, params.alpha, gamma);
+    if (params.surroundings_px > 0) {
+      double total = 0.0;
+      for (FloatImage* map : {&maps.vertical, &maps.horizontal}) {
+        for (const float v : map->data) total += static_cast<double>(v);
+        subtract_surroundings(*map, params.surroundings_px);
+      }
+      maps.level = static_cast<float>(total / static_cast<double>(maps.vertical.data.size() + maps.horizontal.data.size()));
+    }
     return maps;
   };
 

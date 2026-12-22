@@ -30,6 +30,7 @@ Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_li
     const FloatImage& vertical = maps.for_ring_steps();
     const FloatImage& horizontal = maps.for_cross_steps();
     const bool one_map = &vertical == &horizontal;
+    const bool fair = maps.level > 0.f;   // surroundings subtracted: rewards go both ways and average out to nothing
     if (vertical.width < 2 || vertical.height < 2) continue;
     const float max_x = static_cast<float>(vertical.width - 1);
     const float max_y = static_cast<float>(vertical.height - 1);
@@ -50,8 +51,14 @@ Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_li
       if (one_map) {
         reward = sample_bilinear(vertical, u, v);
       } else {
-        if (kind & kAlongRing) reward = sample_bilinear(vertical, u, v);
-        if (kind & kAcrossRings) reward = std::max(reward, sample_bilinear(horizontal, u, v));
+        const bool along = (kind & kAlongRing) != 0;
+        const bool across = (kind & kAcrossRings) != 0;
+        if (along) reward = sample_bilinear(vertical, u, v);
+        if (across) {
+          const float level_edge = sample_bilinear(horizontal, u, v);
+          // Taking the larger, or cutting off at zero, would pay a point for landing on nothing in particular.
+          reward = !fair ? std::max(reward, level_edge) : along ? 0.5f * (reward + level_edge) : level_edge;
+        }
       }
       score += static_cast<double>(frame.lidar.weights(i) * reward);
       ++in_view;

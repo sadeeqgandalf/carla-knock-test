@@ -55,7 +55,7 @@ struct Alignment {
 /// camera edge strength found underneath, weighted by the size of the depth step.
 /// A step along a ring is a vertical outline and reads the vertical edge map; a
 /// step across rings reads the horizontal one; a point that is both takes the
-/// larger. Higher means the two sensors agree better. A frame built without a
+/// larger, or their average if the maps have had their surroundings subtracted. Higher means the two sensors agree better. A frame built without a
 /// wide map answers a request for it with its sharp map.
 Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, EdgeMap map = EdgeMap::kSharp);
 

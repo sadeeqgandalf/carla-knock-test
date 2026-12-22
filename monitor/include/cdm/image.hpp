@@ -70,6 +70,10 @@ FloatImage sobel_magnitude(const FloatImage& gray, bool along_x);
 /// counts about as much as the same outline in sunlight.
 FloatImage log_brightness(const FloatImage& gray, float knee = 16.f);
 
+/// Subtract from every pixel the average of the map within `radius` pixels of it (a square, cut
+/// off at the border). What is left is how far an edge stands out from its surroundings.
+void subtract_surroundings(FloatImage& map, int radius);
+
 struct ImageEdgeParams {
   float alpha = 1.f / 3.f;
 
@@ -95,6 +99,13 @@ struct ImageEdgeParams {
   /// Off by default for the same reason.
   bool log_intensity = false;
   float log_knee = 16.f;
+
+  /// Above zero: an edge only counts for how far it stands out from the average within this many
+  /// pixels. The score is a sum over the points inside the picture, so without this it can be raised
+  /// by turning the camera until more points fall inside, or until they lie on leaves, where there are
+  /// edges everywhere. With it, busy texture earns a point nothing on average, and so does leaving the
+  /// picture.
+  int surroundings_px = 0;
 };
 
 /// The spread edge maps the alignment score samples.
@@ -105,6 +116,9 @@ struct CameraEdgeMaps {
   FloatImage vertical;
   /// Edges where brightness changes top to bottom. Empty means "use `vertical`".
   FloatImage horizontal;
+  /// The maps' average before their surroundings were subtracted, or zero if they were not. A score made
+  /// of such maps can be near zero, and this says how large it could have been.
+  float level = 0.f;
 
   const FloatImage& for_ring_steps() const { return vertical; }
   const FloatImage& for_cross_steps() const { return horizontal.empty() ? vertical : horizontal; }

@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <random>
 #include <set>
 #include <stdexcept>
 #include <vector>
@@ -69,6 +70,50 @@ TEST_F(AlignmentTest, ScoreAddsUpOverFrames) {
   for (const Frame& frame : frames()) sum += alignment_score(FrameSpan(&frame, 1), rig().camera, rig().T_cam_lidar);
   EXPECT_NEAR(all, sum, 1e-6 * all);
   EXPECT_DOUBLE_EQ(alignment_score(FrameSpan(), rig().camera, rig().T_cam_lidar), 0.0);
+}
+
+TEST_F(AlignmentTest, BusyTextureIsATrapUnlessSurroundingsAreSubtracted) {
+  // Something like leaves above the horizon: sharp detail everywhere, none of it an outline the lidar sees.
+  const SyntheticFrame scene = synthetic_frame(rig(), 1);
+  auto leaves = [&](int first_row, int last_row) {
+    RgbImage photo = scene.image;
+    std::mt19937 random(7);
+    for (int y = first_row; y < last_row; ++y) {
+      for (int x = 0; x < photo.width; ++x) std::fill_n(photo.pixel(x, y), 3, static_cast<std::uint8_t>(random() % 256));
+    }
+    return photo;
+  };
+  ImageEdgeParams wary;
+  wary.surroundings_px = 15;
+  auto score = [&](const RgbImage& photo, const ImageEdgeParams& params, const Pose& T) {
+    const Frame frame = make_frame(photo, scene.scan, {}, params);
+    return alignment_score(FrameSpan(&frame, 1), rig().camera, T);
+  };
+  const Pose up_into_them = apply_offset(rig().T_cam_lidar, make_offset(12.0, 0.0, 0.0));
+
+  const RgbImage above = leaves(0, scene.image.height / 2 - 8);
+  EXPECT_GT(score(above, {}, up_into_them), score(above, {}, rig().T_cam_lidar)) << "the trap has to work, or this test shows nothing";
+  EXPECT_LT(score(above, wary, up_into_them), 0.2 * score(above, wary, rig().T_cam_lidar));
+
+  // Leaves all over: every point inside the picture is paid, so turning more of them into it pays.
+  const RgbImage everywhere = leaves(0, scene.image.height);
+  const double paid = score(everywhere, {}, rig().T_cam_lidar);
+  EXPECT_GT(paid, 0.0);
+  EXPECT_LT(std::abs(score(everywhere, wary, rig().T_cam_lidar)), 0.02 * paid) << "only chance is left";
+}
+
+TEST_F(AlignmentTest, RefineStillRecoversRotationsWithSurroundingsSubtracted) {
+  ImageEdgeParams params;
+  params.surroundings_px = 15;
+  const std::vector<Frame> wary = synthetic_frames(rig(), 12, {}, params);
+  for (const Vec6& offset : {make_offset(1.0, 0.0, 0.0), make_offset(0.0, -1.0, 0.0), make_offset(-0.6, 0.7, 0.4)}) {
+    const Pose start = apply_offset(rig().T_cam_lidar, offset);
+    const RefineResult result = refine(wary, rig().camera, start);
+    EXPECT_LT(rotation_deg(offset_between(rig().T_cam_lidar, apply_offset(start, result.offset))), 0.35);
+    const Agreement backed = agreement(wary, rig().camera, start, apply_offset(start, result.offset));
+    EXPECT_GT(backed.t, 5.0) << "every scene should still back a real error";
+    EXPECT_DOUBLE_EQ(backed.share_better, 1.0);
+  }
 }
 
 TEST_F(AlignmentTest, TruthIsNearALocalOptimum) {

@@ -150,7 +150,11 @@ std::vector<double> frame_gains(FrameSpan frames, const Camera& camera, const Po
     const FrameSpan one(&frames[i], 1);
     const double before = alignment_score(one, camera, current);
     const double after = alignment_score(one, camera, candidate);
-    if (before + after > 0.0) gains[i] = (after - before) / (after + before);
+    // A score with its surroundings taken out can be near zero. Its scale is then what the frame's
+    // points would earn on average ground.
+    const double level = static_cast<double>(frames[i].edges.level);
+    const double scale = level > 0.0 ? 2.0 * level * static_cast<double>(frames[i].lidar.weights.sum()) : before + after;
+    if (scale > 0.0) gains[i] = (after - before) / scale;
   }
   return gains;
 }

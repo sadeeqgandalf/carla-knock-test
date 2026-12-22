@@ -99,6 +99,7 @@ LidarEdgeParams lidar_params(const Args& args) {
 ///   --brightness linear|log
 ///   --gamma G                         reach of the sharp map (0.98 is the paper's value)
 ///   --wide-gamma G                    build a wide map too and use the two-step search
+///   --surroundings PX                 count only what stands out from the average within PX pixels
 ImageEdgeParams image_params(const Args& args) {
   ImageEdgeParams params;
   const std::string mode = args.str("image-edges", "directional");
@@ -109,6 +110,8 @@ ImageEdgeParams image_params(const Args& args) {
   params.log_intensity = brightness == "log";
   params.gamma = static_cast<float>(args.number("gamma", params.gamma));
   params.wide_gamma = static_cast<float>(args.number("wide-gamma", params.wide_gamma));
+  params.surroundings_px = static_cast<int>(args.number("surroundings", params.surroundings_px));
+  if (params.surroundings_px < 0) throw std::runtime_error("--surroundings takes a number of pixels, or 0 for off");
   return params;
 }
 
@@ -218,13 +221,20 @@ int cmd_sweep(const Args& args) {
   std::size_t windows = 0;
   for (std::size_t start = 0; start + window <= data.frames.size(); start += hop, ++windows) {
     const FrameSpan span(&data.frames[start], window);
+    auto score = [&](const char* name, double delta, const Vec6& offset) {
+      const Alignment a = alignment(span, data.calib.camera, apply_offset(data.calib.T_cam0_velo, offset), map);
+      out << windows << ',' << data.frame_numbers[start] << ',' << name << ',' << delta << ',' << a.score << ',' << a.points_in_view << '\n';
+    };
+    if (args.has("along")) {   // straight to one other calibration and a little past it
+      const Vec6 there = args.offset("along");
+      for (int step = 0; step <= 44; ++step) score("along", 0.025 * step, 0.025 * step * there);
+      continue;
+    }
     for (int axis = 0; axis < 6; ++axis) {
       for (const double delta : axis < 3 ? rot_deg : trans_m) {
         Vec6 offset = Vec6::Zero();
         offset(axis) = axis < 3 ? deg2rad(delta) : delta;
-        const Alignment a = alignment(span, data.calib.camera, apply_offset(data.calib.T_cam0_velo, offset), map);
-        out << windows << ',' << data.frame_numbers[start] << ',' << names[axis] << ',' << delta << ',' << a.score << ','
-            << a.points_in_view << '\n';
+        score(names[axis], delta, offset);
       }
     }
   }
@@ -488,8 +498,8 @@ void usage() {
       "      Replay a KITTI drive through the monitor, optionally moving the camera part-way.\n\n"
       "  cdm inject  --drive DIR --out FILE.csv [--levels 0,0.5,1] [--trials 3] [--seed 1]\n"
       "      Add known rotation errors to the reference calibration; record what is estimated.\n\n"
-      "  cdm sweep   --drive DIR --out FILE.csv [--rot -2,-1,0,1,2] [--trans -0.2,0,0.2]\n"
-      "      Score along each of the six axes: how sharply each one can be seen.\n\n"
+      "  cdm sweep   --drive DIR --out FILE.csv [--rot -2,-1,0,1,2] [--trans -0.2,0,0.2] [--along rx,ry,rz]\n"
+      "      Score along each of the six axes, or straight to one other calibration: how sharply each can be seen.\n\n"
       "  cdm votes   --drive DIR --first N --max-frames 25 --out FILE.csv [--knock rx,ry,rz]\n"
       "      Look at one window: what the monitor reads, and how much each frame gains from the correction.\n\n"
       "  cdm overlay --drive DIR --frame N --out FILE.png [--offset rx,ry,rz[,tx,ty,tz]]\n"
@@ -503,6 +513,7 @@ void usage() {
       "  --image-edges directional|plain     one camera edge map per direction, or a single one\n"
       "  --gamma 0.8                         reach of the camera edge map; 0.98 is the paper's value\n"
       "  --wide-gamma 0                      above 0: also build a wide map and use the two-step search\n"
+      "  --surroundings 0                    above 0: an edge counts only for how far it stands out within this many pixels\n"
       "  --brightness linear|log\n"
       "  --min-agreement 0                   ignore an error unless the frames back it this widely (see Agreement)\n"
       "  --min-travel 0                      metres the car must move before another frame is used (needs oxts files)\n"
