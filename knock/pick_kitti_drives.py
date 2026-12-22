@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Choose the KITTI drives for the two blind tests by rule, before the monitor sees any of them.
+"""Choose the KITTI drives for the blind tests by rule, before the monitor sees any of them.
 
     knock/pick_kitti_drives.py first  > knock/blind_drives.txt
     knock/pick_kitti_drives.py second > knock/blind_drives_2.txt
+    knock/pick_kitti_drives.py third  > knock/blind_drives_3.txt
 
 First: the lowest-numbered synced drives of 100 to 500 frames that calib-drift-monitor has never opened, the
 first 12 recorded on 26 September 2011 and the first 3 from the other days.
@@ -10,6 +11,10 @@ first 12 recorded on 26 September 2011 and the first 3 from the other days.
 Second: every drive of 100 to 500 frames that is left and in which the car covers at least 100 metres, so that
 the monitor's window can fill both before and after a knock half-way. In the first test the car was parked on
 three drives, which says nothing about false alarms on the road.
+
+Third: every drive that is left with more than 500 frames. The first two tests are 13 minutes of driving
+together, too little to say how often the alarm goes off by mistake. This one is counted by the minute that the
+monitor is at work, not by the drive, and a parked car adds no minutes, so the 100 metres are not needed.
 
 Only the index of each archive and, for the second list, the car's motion records are read here, so nothing
 about how the monitor does on a drive can influence the choice.
@@ -81,8 +86,9 @@ def frames(drive):
         return None
     end = tail.rfind(b"PK\x05\x06")
     size, start = struct.unpack("<II", tail[end + 12:end + 20])
-    if start == 0xFFFFFFFF:
-        return 10 ** 6  # an archive over 4 GB, where the index says "too large" instead: far more than 500 frames
+    if start == 0xFFFFFFFF:  # an archive over 4 GB says "too large" here and keeps the real numbers elsewhere
+        with zipfile.ZipFile(Remote(url)) as z:
+            return sum("/image_02/data/0" in name for name in z.namelist())
     index, _ = get(url, Range=f"bytes={start}-{start + size - 1}")
     return index.count(b"/image_02/data/0")
 
@@ -108,19 +114,20 @@ def first(days, wanted):
     return found
 
 
-def left_over():
-    found, seen = [], OPENED | set((Path(__file__).parent / "blind_drives.txt").read_text().split())
+def left_over(fits, *used, least=0):
+    """Every drive with a fitting number of frames that is on none of the lists used so far, if the car goes at least so many metres."""
+    found, seen = [], OPENED | {drive for name in used for drive in (Path(__file__).parent / name).read_text().split()}
     for day, last in DAYS:
         for n in range(1, last + 1):
             drive = f"{day}_drive_{n:04d}"
             if drive in seen or (count := frames(drive)) is None:
                 continue
-            if not 100 <= count <= 500:
+            if not fits(count):
                 print(f"{drive}: {count} frames", file=sys.stderr, flush=True)
                 continue
-            far = metres(drive)
-            print(f"{drive}: {count} frames, {far:.0f} m{', chosen' if far >= 100 else ''}", file=sys.stderr, flush=True)
-            found += [drive] * (far >= 100)
+            far = metres(drive) if least else 0
+            print(f"{drive}: {count} frames{f', {far:.0f} m' if least else ''}{', chosen' if far >= least else ''}", file=sys.stderr, flush=True)
+            found += [drive] * (far >= least)
     return found
 
 
@@ -128,6 +135,8 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["first"]:
         print("\n".join(first(DAYS[:1], 12) + first(DAYS[1:], 3)))
     elif sys.argv[1:] == ["second"]:
-        print("\n".join(left_over()))
+        print("\n".join(left_over(lambda n: 100 <= n <= 500, "blind_drives.txt", least=100)))
+    elif sys.argv[1:] == ["third"]:
+        print("\n".join(left_over(lambda n: n > 500, "blind_drives.txt", "blind_drives_2.txt")))
     else:
         sys.exit(__doc__)
