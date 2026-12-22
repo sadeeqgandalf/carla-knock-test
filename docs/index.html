@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The false alarm that grows with speed</title>
+<meta name="description" content="Why a self-driving car's spinning lidar can make a healthy camera look knocked out of line.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1112'/%3E%3Crect x='8' y='5' width='6' height='22' rx='1' fill='%23a9aeae'/%3E%3Cg fill='%23ff8a5c'%3E%3Ccircle cx='15' cy='8' r='2'/%3E%3Ccircle cx='20' cy='8' r='2'/%3E%3Ccircle cx='15' cy='16' r='2'/%3E%3Ccircle cx='20' cy='16' r='2'/%3E%3Ccircle cx='15' cy='24' r='2'/%3E%3Ccircle cx='20' cy='24' r='2'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>Is the camera knocked, or is the car just fast?</h1>
+  <p>Each dot is a laser measurement drawn on the camera's photo. When both sensors line up, the dots sit on the things they hit. Try each slider.</p>
+<!-- begin result -->
+<!-- end result -->
+</header>
+
+<div class="bench">
+  <canvas id="view" role="img" aria-label="Street photo with laser dots drawn on top. The dots move as you use the sliders."></canvas>
+
+  <div class="controls">
+    <label class="turn">
+      <span>Turn the camera <output id="turn-out">0.0°</output></span>
+      <input type="range" id="turn" min="-1.5" max="1.5" step="0.05" value="0">
+    </label>
+    <label class="speed">
+      <span>Drive faster <output id="speed-out">0 km/h</output></span>
+      <input type="range" id="speed" min="0" max="130" step="1" value="0">
+    </label>
+    <p class="verdict" id="verdict" aria-live="polite"></p>
+  </div>
+
+  <div class="lenses">
+    <figure><canvas id="left"></canvas><figcaption>Trees on the left, enlarged</figcaption></figure>
+    <figure><canvas id="right"></canvas><figcaption>Pole on the right, enlarged</figcaption></figure>
+  </div>
+  <div class="colour" role="group" aria-label="Dot colours">
+    <button data-colour="distance" aria-pressed="true">Colour by distance</button>
+    <button data-colour="time" aria-pressed="false">Colour by when it was measured</button>
+    <span id="legend"></span>
+  </div>
+</div>
+
+<main>
+  <section>
+    <h2>Why speed looks like damage</h2>
+    <p class="lead">The lidar spins, so it doesn't see everything at once. It passes the left edge of the picture about 11 thousandths of a second before the photo and the right edge about 11 after. The car moves in between, so the dots slide the same way on both sides. A camera turned sideways does exactly that too.</p>
+    <canvas id="sweep" role="img" aria-label="Animation, seen from above. A lidar beam turns from left to right while the car drives forward. The left post is measured before the photo and the right post after it, and both sets of dots land to the right of their posts."></canvas>
+  </section>
+
+  <section>
+    <h2>The clue was in the old results</h2>
+    <p class="lead">Each dot is 7.5 seconds of real driving with nothing wrong. The height is how far sideways the monitor thought the camera had turned. It should always be zero.</p>
+    <div class="switch" role="group" aria-label="Which version of the monitor">
+      <button data-mode="off" aria-pressed="true">Original</button>
+      <button data-mode="cw" aria-pressed="false">Sweep corrected</button>
+      <button data-mode="ccw" aria-pressed="false">Corrected the wrong way</button>
+    </div>
+    <svg id="scatter" role="img" aria-label="Sideways error against speed"></svg>
+    <p class="note" id="scatter-note"></p>
+  </section>
+
+  <section class="wide">
+    <h2>One street, one photo, any speed</h2>
+    <p class="lead">You can't drive a real road twice and change nothing but the speed. In a simulator you can. I drove CARLA's streets with a lidar that really turns while the car moves, and a camera I knew was mounted perfectly. Drag the handle.</p>
+    <figure class="film">
+      <div class="split">
+        <canvas id="speed-view" width="1656" height="500"></canvas>
+        <input type="range" id="speed-split" min="0" max="100" step="0.1" value="50" aria-label="Move the line between the two versions">
+        <span class="line" aria-hidden="true"></span>
+        <b class="tag left">As recorded</b><b class="tag right">Corrected</b>
+      </div>
+      <video id="speed-film" src="film/speed.mp4" muted loop playsinline preload="auto"></video>
+      <figcaption>86 km/h, shown at half speed. Nothing is wrong with the camera. Watch the posts and the mailbox. <button id="speed-play">Pause</button></figcaption>
+    </figure>
+    <svg id="speeds" role="img" aria-label="Sideways reading against speed in five simulated towns, as recorded and corrected"></svg>
+    <p class="note" id="speeds-note"></p>
+  </section>
+
+  <section>
+    <h2>Long walls fool it too</h2>
+    <p class="lead">On the simulated highway the monitor kept seeing a camera tilted by a quarter of a degree. A lidar measures in rings, a third to half a degree apart, so the last ring to hit a wall always lands just under its top edge. Every scene is wrong in the same direction, and no amount of averaging helps.</p>
+    <svg id="stairs" role="img" aria-label="Close-up of the top edge of a roadside wall. The points where the last lidar ring hit all lie at or below the edge. The points half-way to the next ring lie on both sides of it."></svg>
+    <p class="key"><span><i class="bad"></i>Where the last ring hit</span><span><i class="good"></i>Half-way to the ring that passed over the top</span></p>
+    <p class="note" id="walls-note"></p>
+  </section>
+
+  <section>
+    <h2>A parked car sees one scene 25 times</h2>
+    <p class="lead">The monitor adds up 25 scenes so that the oddities of any one of them average out. A parked car gives it the same scene 25 times. So now a scene only counts once the car has moved. Of every 100 healthy checks in the simulator, the orange ones read as knocked.</p>
+    <div id="places"></div>
+  </section>
+
+  <section>
+    <h2>A knock convinces every scene</h2>
+    <p class="lead">Along this street a brick wall and a kerb fill the right side, and little on the left can contradict them. The monitor read that as a rolled camera. So now every scene gets a vote: a knocked camera is wrong in all of them.</p>
+    <div class="ballots">
+      <figure><div class="grid" id="votes-false"></div><figcaption><b>Nothing wrong</b>Reads <span id="votes-false-deg"></span>, but only <span id="votes-false-count"></span>. It doesn't count.</figcaption></figure>
+      <figure><div class="grid" id="votes-real"></div><figcaption><b>Camera turned by 1°</b>Reads <span id="votes-real-deg"></span>, and <span id="votes-real-count"></span>. That counts.</figcaption></figure>
+    </div>
+    <p class="note">Bright scenes prefer the calibration the monitor suggests. Dark ones prefer the one in use.</p>
+  </section>
+
+  <section class="wide">
+    <h2>Now knock it for real</h2>
+    <p class="lead">With all four fixes in, I turned the simulated camera by one degree half-way down the street. Nobody tells the monitor. It has to notice from the pictures alone.</p>
+    <figure class="film">
+      <div class="split"><video id="knock-film" src="film/knock.mp4" muted loop playsinline preload="auto"></video><b id="knock-state" role="status">Lined up</b></div>
+      <svg id="knock-line" role="img" aria-label="What the monitor reads over time, with the knock and the alarm marked"></svg>
+      <figcaption>Each dot is one check: how far out the monitor thinks the camera is. It looks at the last 100 metres at once, so a knock takes a few seconds to win. <button id="knock-play">Pause</button></figcaption>
+    </figure>
+    <p class="note" id="knocks-note"></p>
+    <div id="weather"></div>
+  </section>
+
+  <section>
+    <h2>The test on roads it had never seen</h2>
+    <p class="lead">A fix that works in a simulator proves nothing about real roads. So I picked fifteen KITTI drives by number and length alone, froze the settings, and only then let the monitor see them. Each square is one check. Nothing is wrong with the camera on any of these drives, so every filled orange square is a mistake.</p>
+    <div id="drives" role="group" aria-label="Every check on each of the fifteen drives, before and after the four fixes"></div>
+    <p class="key"><span><i class="ok"></i>Reads fine</span><span><i class="bad"></i>Reads as knocked</span><span><i class="unsure"></i>The scenes disagree, so it doesn't count</span><span><i class="alarm"></i>White outline: the alarm is on</span></p>
+  </section>
+</main>
+
+<footer>Simulated streets: <a href="https://carla.org">CARLA</a> 0.9.16, whose towns are shared under CC-BY. Photo and laser data of the opening scene: KITTI dataset, © Karlsruhe Institute of Technology and Toyota Technological Institute at Chicago, <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>. Changed: dots added, motion removed and re-created.</footer>
+
+<script src="app.js" type="module"></script>
+<script src="sweep.js" type="module"></script>
+<script src="results.js" type="module"></script>
+<script src="films.js" type="module"></script>
+</body>
+</html>

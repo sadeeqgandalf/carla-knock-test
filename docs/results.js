@@ -1,0 +1,69 @@
+// Charts drawn from results.json, which tools/summarise.py writes from the result files.
+import { chart } from "./chart.js";
+
+const $ = (id) => document.getElementById(id);
+const results = await fetch("data/results.json").then((r) => r.json());
+const minus = (s) => String(s).replace("-", "−");
+const add = (list, of) => list.reduce((sum, x) => sum + of(x), 0);
+
+// ---- the same streets at five speeds
+{
+  const { speeds, recorded, corrected, middle } = results.speed;
+  chart($("speeds"), 350, (W, H, narrow) => {
+    const L = narrow ? 46 : 74, R = narrow ? 34 : 150, T = 18, B = 40, end = speeds.at(-1);
+    const X = (v) => L + (v / end) * (W - L - R), Y = (d) => T + ((0.05 - d) / 0.2) * (H - T - B);
+    const path = (list) => list.map((d, i) => `${i ? "L" : "M"}${X(speeds[i])} ${Y(d)}`).join("");
+    const bundle = (towns, mid, name, label, below) =>
+      Object.values(towns).map((t) => `<path class="${name} town" d="${path(t)}"/>`).join("") + `<path class="${name}" d="${path(mid)}"/>` +
+      mid.map((d, i) => `<circle class="${name}" r="${narrow ? 4.5 : 6}" cx="${X(speeds[i])}" cy="${Y(d)}"/>`).join("") +
+      (narrow ? `<text class="${name} word" x="${W - R}" y="${Y(mid.at(-1)) + (below ? 32 : -16)}" text-anchor="end">${label}</text>` : `<text class="${name} word" x="${X(end) + 18}" y="${Y(mid.at(-1)) + 5}">${label}</text>`);
+    $("speeds").innerHTML = [0, -0.1].map((d) => `<line class="${d ? "axis" : "zero"}" x1="${L}" x2="${W - R}" y1="${Y(d)}" y2="${Y(d)}"/><text x="${L - 12}" y="${Y(d) + 5}" text-anchor="end">${minus(d)}°</text>`).join("") +
+      speeds.filter((v, i) => !narrow || i % 2 === 0).map((v) => `<text x="${X(v)}" y="${H - 10}" text-anchor="middle">${v ? `${v} km/h` : narrow ? "still" : "standing still"}</text>`).join("") +
+      bundle(recorded, middle.recorded, "rec", "As recorded", true) + bundle(corrected, middle.corrected, "cor", "Corrected", false);
+  });
+  const last = (m) => Math.abs(m.at(-1)).toFixed(2);
+  $("speeds-note").textContent = `Thin lines are the ${Object.keys(recorded).length} towns, thick ones the middle town. At ${speeds.at(-1)} km/h a perfectly mounted camera reads as turned by ${last(middle.recorded)}°. Moving each point to where it was at the moment of the photo brings that down to ${last(middle.corrected)}°. The slider at the top shows a bigger shift because it counts every dot. The monitor goes by what most outlines do, and most are far away, where the dots hardly move.`;
+}
+
+// ---- the top of a wall, enlarged
+{
+  const s = await fetch("data/stairs.json").then((r) => r.json());
+  const dots = (list, name) => list.map(([x, y]) => `<circle class="${name}" r=".75" cx="${x}" cy="${y}"/>`).join("");
+  const crop = matchMedia("(max-width: 760px)");  // a phone shows part of the wall, large enough to see
+  const frame = () => $("stairs").setAttribute("viewBox", crop.matches ? "30 0 110 44" : `0 0 ${s.width} ${s.height}`);
+  crop.addEventListener("change", frame);
+  frame();
+  $("stairs").innerHTML = `<image href="data/stairs.jpg" width="${s.width}" height="${s.height}" preserveAspectRatio="none"/>` + dots(s.hit, "hit") + dots(s.middle, "middle");
+  const { towns, all } = results.walls, road = towns.find((w) => w.town === "Town04");
+  $("walls-note").textContent = `Placing the edge half-way took the highway's reading from ${minus(road.hit.pitch.toFixed(2))}° of tilt to ${minus(road.boundary.pitch.toFixed(2))}°. Over all ${towns.length} towns, healthy checks that read as knocked fell from ${all.hit.bad} to ${all.boundary.bad} of ${all.hit.windows}. The monitor had this option all along, switched off: on real drives, where nobody knows the exact truth, it had looked slightly worse.`;
+}
+
+// ---- one hundred windows for each number of places
+$("places").innerHTML = results.places.map((p) => {
+  const n = Math.round((100 * p.bad) / p.windows);
+  return `<figure><div class="hundred">${Array.from({ length: 100 }, (_, i) => `<i${i < n ? ' class="bad"' : ""}></i>`).join("")}</div>
+    <figcaption><b>${n} in 100</b>${p.places === 1 ? "one place: a parked car" : `${p.places} different places`}</figcaption></figure>`;
+}).join("");
+
+// ---- knocks, night and rain in the simulator
+if (results.knocks.length) {
+  const by = Object.fromEntries(results.knocks.map((k) => [k.photos, k.new]));
+  const knocked = [by["Knock0.5"], by["Knock1.0"]].filter(Boolean), metres = knocked.flatMap((k) => k.metres).sort((a, b) => a - b);
+  if (knocked.length) $("knocks-note").textContent = `Over ${knocked[0].towns} towns and two sizes of knock, half a degree and one degree, the alarm followed ${add(knocked, (k) => k.noticed)} times out of ${add(knocked, (k) => k.towns)}, typically ${metres[metres.length >> 1]} metres down the road.`;
+  const shots = [["ClearNoon", "noon", "Noon"], ["ClearNight", "night", "Night"], ["HardRainNoon", "rain", "Heavy rain"]];
+  if (shots.every(([k]) => by[k])) $("weather").innerHTML = shots.map(([k, file, label]) => `<figure><img src="data/${file}.jpg" alt="The same street: ${label.toLowerCase()}" loading="lazy"><figcaption><b>${label}</b>${by[k].false ? `False alarm in ${by[k].false} of ${by[k].towns} towns` : `No false alarm in ${by[k].towns} towns`}</figcaption></figure>`).join("");
+}
+
+// ---- the blind test, drive by drive
+if (results.blind) {
+  const { drives, alarms } = results.blind;
+  const longest = Math.max(...drives.flatMap((d) => [d.old.length, d.new.length]));
+  const strip = (checks) => checks.length ? `<svg viewBox="0 0 ${17 * longest} 22">${checks.map(([t, deg, bad, on, unsure], i) =>
+    `<rect class="${bad ? "bad" : unsure ? "unsure" : "ok"}${on ? " on" : ""}" x="${17 * i + 1}" y="3" width="13" height="16" rx="3"><title>${t.toFixed(1)} s: reads ${deg}°</title></rect>`).join("")}</svg>` : "<small>The car hardly moved, so no check</small>";
+  const head = (label, n, name) => `<div class="score"><strong>${label}</strong><span><b class="${name}">${n}</b> of ${drives.length} drives with a false alarm</span></div>`;
+  $("drives").innerHTML = `<span></span>${head("Before", alarms.old, "false")}${head("After the four fixes", alarms.new, "")}` +
+    drives.map((d) => `<span>${+d.drive.slice(8, 10)} Sept, ${d.drive.slice(-4)}</span>${strip(d.old)}${strip(d.new)}`).join("");
+}
+// a section whose results aren't in yet stays out of sight
+for (const [id, there] of [["places", results.places.length], ["drives", results.blind]]) $(id).closest("section").hidden = !there;
+document.documentElement.dataset.ready = "";

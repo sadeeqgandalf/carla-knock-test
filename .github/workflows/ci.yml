@@ -1,0 +1,30 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build libeigen3-dev libgtest-dev
+      - run: cmake -S monitor -B monitor/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build monitor/build
+      - run: ctest --test-dir monitor/build --output-on-failure
+
+  recorder-and-numbers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pytest
+      - run: pytest tests
+      - name: The numbers in the README and on the page are the ones in the result files
+        run: python tools/summarise.py > /dev/null && git diff --exit-code
