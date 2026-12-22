@@ -25,7 +25,15 @@ The camera was fine on all of these roads. So I turn the photo by a random angle
 
 ## The loss: wrong costs a lot, unsure costs a little
 
-Each vote is a bell curve with a middle and a width, and pays −log probability of the truth: `error² / 2σ² + log σ`. For a given error the cheapest width is the size of that error, so it pays to be honest. A second loss, cross-entropy over the 196 places, teaches the two eyes to agree. [loss.py](loss.py)
+Each vote is a bell curve with a middle and a width, and pays −log probability of the truth: `error² / 2σ² + log σ`. For a given error the cheapest width is the size of that error, so it pays to be honest.
+
+Three more losses help:
+
+- **The two eyes have to agree.** Cross-entropy over the 196 places: which one fits?
+- **The answer has to be right too**, not only the votes. The same −log probability, for the sum of all votes.
+- **It has to learn to say "no idea".** In every batch, two examples get the photo of another road. Nobody can know the turn there, so the cheapest answer is "0°, give or take 10°".
+
+[loss.py](loss.py), and what each of them wants, as [tests](../tests/test_net.py)
 
 With the plain loss, a patch that starts out wrong learns to say "no idea" and stops learning. So each vote is weighted by its own σ, as in [Seitzer et al., 2022](https://arxiv.org/abs/2203.09168).
 
@@ -51,7 +59,7 @@ The honest network was a little less accurate at first. I kept it all the same, 
 
 ## The exam
 
-Ten whole roads it never practised on, the same checks as the hand-made rules get. "Knocked" means that the average dot is 5 pixels off or more.
+Ten whole roads it never practised on, the same checks as the hand-made rules get. "Knocked" means that the average dot is 5 pixels off or more. Neighbouring checks share photos, so the <!-- begin checks -->174 checks in each row are worth 40 separate ones<!-- end checks -->.
 
 <!-- begin exam -->
 | Checks that say “knocked” | 1. the dots turned | 2. the photo turned | 3. and practice like the job |
@@ -88,7 +96,7 @@ A bell curve makes a promise: 68 of 100 true answers lie inside the give or take
 | inside twice as much | 95 | 97 | 87 | 95 |
 <!-- end widths -->
 
-On roads it had practised on, the network was honest. On new ones it was too sure of itself, because there it makes larger mistakes and doesn't know. One number repairs that. It is found on roads the network never practised on, it stretches every give or take by the same factor, and it changes no answer. With the number found on nine of the ten roads and tried on the tenth, the result is the same. [widths.py](widths.py)
+On roads it had practised on, the network was a little too modest. On new ones it was too sure of itself, because there it makes larger mistakes and doesn't know. One number repairs that. It is found on roads the network never practised on, it stretches every give or take by the same factor, and it changes no answer. With the number found on nine of the ten roads and tried on the tenth, the result is the same. [widths.py](widths.py)
 
 ### Twenty-five photos are worth three
 
@@ -122,6 +130,21 @@ There is no Python in the car. The network goes into an ONNX file, its numbers s
 | Away from PyTorch's answer, typical (2011_09_29 0004, 104 photos) | 0.001° | 0.020° |
 <!-- end car -->
 
+### The same file, another answer
+
+Then I tried the file on another processor. My laptop has special instructions for networks in 8 bits (VNNI). Many servers and older cars don't. They add two products in 16 bits, and with large weights such a sum can overflow. It is then cut off, and nothing reports it.
+
+<!-- begin processors -->
+| Away from PyTorch's answer, at most, in seven knocks | this laptop, with VNNI | AMD Zen 3, without | Intel Skylake server, without |
+|---|---|---|---|
+| weights in 8 bits | 0.03°, its give or take by 1% | **0.18°, its give or take by 58%** | **0.18°, its give or take by 58%** |
+| weights in 7 bits | 0.03°, its give or take by 2% | 0.03°, its give or take by 2% | 0.03°, its give or take by 2% |
+<!-- end processors -->
+
+The cure is to use only 7 of the 8 bits of every weight. It costs nothing I could measure. The processors without VNNI are emulated with QEMU, and [a test](../monitor/tests/test_same_answers.cpp) compares the answers with PyTorch's on every machine that builds the program. [processors.py](processors.py)
+
+### Mud on the lens
+
 If mud covers the lens, the network says "not turned, give or take a lot". That must not pass for "all is well". So when an answer could be 5 pixels off by its own account, the check counts as unsure and leaves the light as it was.
 
 ## What it can't do
@@ -132,10 +155,11 @@ If mud covers the lens, the network says "not turned, give or take a lot". That 
 
 ## Do it again
 
-An NVIDIA card with 4 GB is enough.
+A laptop is enough. I used an RTX 3050 with 4 GB of memory, where the 40 minutes of the two runs were <!-- begin steps -->16,686 and 8,533<!-- end steps --> steps. The clock ends a run, not the number of steps, so a faster card gives more practice.
 
 ```bash
 pip install -r net/requirements.txt
+monitor/scripts/get_kitti_partial.py ~/datasets/kitti $(cat net/roads.txt)                # 37 drives, 29 GB on the disk
 python net/prepare.py --data ~/datasets --out ~/datasets/knock_net                        # photos and dots, once
 python net/train.py --roads ~/datasets/knock_net --out runs/second --minutes 40
 python net/train.py --roads ~/datasets/knock_net --out runs/third --minutes 40 --start runs/second/net.pt --same --view 2 6 2 --batch 32 --rate 1e-3
@@ -144,7 +168,7 @@ python net/check.py --roads ~/datasets/knock_net --net runs/third/honest.pt --ou
 python net/cheat.py --roads ~/datasets/knock_net --net runs/third/honest.pt --out results/net/cheat_third.csv
 python net/export.py pack --net runs/third/honest.pt --roads ~/datasets/knock_net --out deploy && python net/export.py shrink --out deploy
 cmake -S monitor -B monitor/build -DCDM_NETWORK=ON && cmake --build monitor/build -j
-monitor/build/cdm network --drive DRIVE $(cat knock/network_settings.txt) --out out.csv
+monitor/build/cdm network --drive DRIVE --net deploy/net.int8.onnx --sweep cw --min-travel 1 --measure dots --out out.csv
 ```
 
 ## Read along

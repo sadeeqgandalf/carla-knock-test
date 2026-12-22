@@ -156,6 +156,8 @@ The final settings on the 27 real drives seen before the second blind test, then
 | edges need not stand out from their surroundings | 31 of 264 (12%) | 3.9° | 193 of 264 (73%) | 0.14° |
 | beams not traced from their own laser | 16 of 264 (6%) | 1.1° | 220 of 264 (83%) | 0.15° |
 
+The 1% at the end is from the 27 drives on which the settings were chosen, so it flatters them. On the ten new drives of the second blind test, 10% of checks read that much with all six fixes, every one of them on two of the ten. After the vote it was 4%.
+
 ## Big knocks
 
 Far larger than any the settings were chosen on, on the same 27 real drives, each in a random direction. One check each.

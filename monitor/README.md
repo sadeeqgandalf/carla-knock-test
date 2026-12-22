@@ -10,7 +10,7 @@ This project watches the two sensors while the vehicle drives and raises an alar
 
 - C++17 library and command-line tool. Eigen is the only library it links against.
 - Measured on real data: 12 drives from the KITTI dataset, 3 used to choose the settings and 9 held back until the settings were frozen.
-- 87 unit tests, also run under AddressSanitizer and UndefinedBehaviorSanitizer.
+- More than a hundred unit tests, also run under AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ![Laser points drawn on the camera image, with the calibration correct and with the camera turned by 1.5 degrees](docs/overlay.jpg)
 
@@ -194,7 +194,7 @@ Needs a C++17 compiler and CMake 3.16 or newer. Eigen and GoogleTest are used fr
 
 ```bash
 cmake -S . -B build && cmake --build build -j
-ctest --test-dir build              # 87 unit tests and the end-to-end demo
+ctest --test-dir build              # the unit tests and the end-to-end demo
 ./build/cdm demo                    # runs on a built-in ray-traced scene, no data needed
 ```
 

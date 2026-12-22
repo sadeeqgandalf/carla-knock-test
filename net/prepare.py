@@ -7,7 +7,8 @@ Per drive: every photo at half size in grey, every dot in front of the car as th
 and how fast the car was going. A photo is taken in one instant, but the lidar needs a tenth of a second for its
 round, so each dot is first moved to where it was when the photo was taken (the first cause in the README).
 
-Only roads the project has already seen. The drives of blind_drives_3.txt stay shut: D2L 4.6.2, test set reuse.
+The drives are the 37 of roads.txt: 27 to practise on, and the ten of knock/blind_drives_2.txt to be checked on. They may lie in
+any folder below --data. The drives of the third blind test stay shut: D2L 4.6.2, test set reuse.
 """
 import argparse
 import json
@@ -103,11 +104,14 @@ if __name__ == "__main__":
     a.add_argument("--out", type=Path, required=True)
     a.add_argument("--jobs", type=int, default=5)
     a = a.parse_args()
+    here = Path(__file__).resolve().parent
+    names, unseen = (here / "roads.txt").read_text().split(), (here.parent / "knock/blind_drives_3.txt").read_text().split()
+    assert not set(names) & set(unseen)
+    found = {d.name.removesuffix("_sync"): d for deep in ("*/*_sync", "*/*/*_sync") for d in a.data.glob(deep)}
+    if missing := [n for n in names if n not in found]:
+        raise SystemExit(f"{len(missing)} of {len(names)} drives are not below {a.data}. To get them:\n    monitor/scripts/get_kitti_partial.py {a.data}/kitti {' '.join(missing)}")
+    drives = [found[n] for n in names]
     a.out.mkdir(parents=True, exist_ok=True)
-    unseen = set((Path(__file__).parent.parent / "knock/blind_drives_3.txt").read_text().split())
-    drives = [d for part in ("kitti_raw", "kitti_fresh", "kitti_fresh2") for d in sorted((a.data / part).glob("*/*_sync"))
-              if not d.name.endswith("0048_sync")]   # 22 photos: too short for a single check
-    assert not unseen & {d.name.removesuffix("_sync") for d in drives}
     with ProcessPoolExecutor(a.jobs) as pool:
         for name, n in pool.map(prepare, [(d, a.out) for d in drives]):
             print(name, n, flush=True)

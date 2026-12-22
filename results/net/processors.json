@@ -1,0 +1,42 @@
+{
+ "8 bits": {
+  "this laptop, with VNNI": {
+   "most_deg": 0.028582,
+   "typical_deg": 0.024284,
+   "width_off": 0.0103,
+   "passes": true
+  },
+  "AMD Zen 3, without": {
+   "most_deg": 0.177172,
+   "typical_deg": 0.096292,
+   "width_off": 0.5842,
+   "passes": false
+  },
+  "Intel Skylake server, without": {
+   "most_deg": 0.177172,
+   "typical_deg": 0.096292,
+   "width_off": 0.5842,
+   "passes": false
+  }
+ },
+ "7 bits": {
+  "this laptop, with VNNI": {
+   "most_deg": 0.028887,
+   "typical_deg": 0.021193,
+   "width_off": 0.0188,
+   "passes": true
+  },
+  "AMD Zen 3, without": {
+   "most_deg": 0.028887,
+   "typical_deg": 0.021193,
+   "width_off": 0.0188,
+   "passes": true
+  },
+  "Intel Skylake server, without": {
+   "most_deg": 0.028887,
+   "typical_deg": 0.021193,
+   "width_off": 0.0188,
+   "passes": true
+  }
+ }
+}

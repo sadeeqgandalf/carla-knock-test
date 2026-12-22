@@ -35,9 +35,7 @@ if __name__ == "__main__":
     a = a.parse_args()
     listed = lambda name: (HERE / name).read_text().split()
     exam, blind = listed("blind_drives_2.txt"), listed("blind_drives_3.txt")
-    roads = {p.name.removesuffix("_sync") for p in a.data.glob("*/2011_*/*_sync") if (p / "oxts/data").is_dir()}
-    practised = sorted(roads - set(exam) - set(blind) - {d for d in roads if d.endswith("0048")})      # 0048 stands still, see net/prepare.py
-    assert len(practised) == 27, f"there should be 27 drives to practise on, found {len(practised)}"
+    practised = [d for d in listed("../net/roads.txt") if d not in exam]
     seen = np.concatenate([places(a.data, d)[::3] for d in practised])
     studied = np.concatenate([seen, *(places(a.data, d)[::3] for d in exam)])      # the ten exam drives chose between networks, so they count as seen too
     with open(a.out, "w", newline="") as f:

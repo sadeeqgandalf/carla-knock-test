@@ -9,15 +9,44 @@ permissions:
   contents: read
 
 jobs:
-  monitor:
+  the-program:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: with the network, against PyTorch's answers
+            cxx: g++
+            flags: -DCMAKE_BUILD_TYPE=Release -DCDM_NETWORK=ON
+          - name: clang
+            cxx: clang++
+            flags: -DCMAKE_BUILD_TYPE=Release
+          - name: address and undefined-behaviour sanitizers
+            cxx: g++
+            flags: -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCDM_SANITIZE=ON
+    name: the program, ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build clang libeigen3-dev libgtest-dev
+      - run: cmake -S monitor -B monitor/build -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} ${{ matrix.flags }}
+      - run: cmake --build monitor/build
+      - run: ctest --test-dir monitor/build --output-on-failure
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+
+  the-network:
+    name: the network's labels and losses
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build libeigen3-dev libgtest-dev
-      - run: cmake -S monitor -B monitor/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build monitor/build
-      - run: ctest --test-dir monitor/build --output-on-failure
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install numpy pytest
+      - run: pytest tests/test_net.py
 
-  recorder-and-numbers:
+  the-numbers:
+    name: the simulator's geometry, and every reported number
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

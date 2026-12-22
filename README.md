@@ -1,12 +1,18 @@
 # carla-knock-test
 
-A self-driving car's camera gets knocked by one degree. From then on every laser point lands on the wrong pixel, and nothing announces it. This is a warning light for that moment: a C++ program that keeps checking whether the lidar's dots still fit the photo. It does so with hand-made rules, or with a small neural network that learned the job.
+A self-driving car's camera gets knocked by one degree. Nothing announces it, but from then on the camera and the lidar, a spinning laser that measures distances, no longer agree on where things are. This is a warning light for that moment.
+
+A small neural network looks at the photo and at the laser's dots, and says how far the camera has been turned and how sure it is of that. It practised on recorded drives, and nobody labelled a single photo by hand. In the car it runs inside a C++ program, in 8 bits, and keeps up with the camera on two processor threads. Rules written by hand do the same job beside it, and both sit the same blind test.
+
+*Built with PyTorch, ONNX Runtime, C++17 and the CARLA simulator. Tested on real drives from KITTI, with knocks made in software.*
 
 ![One photo on its way through the network](docs/network.jpg)
 
 *Left: the camera got turned by 2°, and the laser's dots hang beside the two cyclists. Right: the network says how far it turned, and the dots fit again. Below: how it knows. [Step by step](net/README.md)*
 
-**See it move:** run `./page.sh` for the interactive page. You can turn the camera, speed up the car and watch what the monitor makes of it.
+**The network with the best scores was cheating.** It did well in every test I had. Then I showed it a black photo, and it still knew almost half of the answer. [How I caught it, and what I changed](net/README.md#the-first-one-cheated)
+
+**Try it:** run `./page.sh`, turn the camera yourself, and watch what the network makes of it, live in your browser.
 
 ## Does it work on real roads?
 
@@ -24,7 +30,7 @@ The third blind test has been planned, and is not finished. Until then: [the fir
 1. **It cried wolf.** My [first version](monitor/README.md) raised the alarm on 5 of 9 real drives with nothing wrong. A light that cries wolf gets ignored.
 2. **A simulator showed why.** On a real road nobody knows exactly how the sensors were mounted. In CARLA I do. It exposed four things that fool the rules, and real roads then showed two more: [what was fooling it](#what-was-fooling-the-rules).
 3. **Blind tests kept me honest.** <!-- begin short -->Each version was frozen before it saw the roads it was tested on. In the first test, after four fixes, false alarms fell from 7 to 4 of 15 roads. In the second, after all six, from 4 to 2 of 10. Too few roads to be sure, hence the third test above, with four times as much driving.<!-- end short -->
-4. **A network learned the same job**, from photos that nobody labelled. The first one did well in every test, and it was cheating: shown a black photo, it still knew almost half of the answer. [How I caught it](net/README.md#the-first-one-cheated).
+4. **A network learned the same job**, from photos that nobody labelled. Then I had to stop it from cheating, and from being too sure of itself: [how it learned](net/README.md).
 5. **It runs in the car's program**, not in a notebook. ONNX, 8 bits, C++, and a test that the answers are still the same: [into the car](net/README.md#into-the-car).
 
 ## What was fooling the rules
@@ -38,6 +44,8 @@ The third blind test has been planned, and is not finished. Until then: [the fir
 | **A few odd scenes can outweigh all the others.** A real knock is wrong in every scene. | Of the 220 checks with the fixes above, 12 still read as knocked. | Let every scene vote, and ignore a reading they don't back (`--min-agreement 5.5`). That leaves 3, and keeps 99% of the real errors found. With all six fixes the cut-off is 4. |
 | **Leaves have edges everywhere.** The score adds up the edges under all the dots, so sliding them onto a tree pays, and so does turning more of them into the picture. | This had not come up in the simulator. On the real drives, without this fix, 12% of checks read as knocked. | Count an edge only for how far it stands out from the 15 pixels around it (`--surroundings 15`). That leaves 1%. |
 | **A real lidar does not shine from one point.** KITTI's lasers sit 12 or 20 cm above the point the scan is measured from. Seen from there, the ring that passed over a near edge can seem to run below it, and half-way goes the wrong way. | It could not show in CARLA, where every laser is at that point. On the real drives, without this fix, 6% of checks read as knocked. | Measure where each laser sits from the scan itself, and follow the beam from there (`--place beam`). That leaves 1%. What remains of a one-degree error after correcting it falls from 0.15° to 0.11°. |
+
+The 1% at the end is from the 27 drives on which the settings were chosen, so it flatters them. On the ten new drives of the second blind test, 10% of checks read that much with all six fixes, every one of them on two of the ten. After the vote it was 4%.
 <!-- end causes -->
 
 <details>
@@ -63,20 +71,22 @@ The third blind test has been planned, and is not finished. Until then: [the fir
 
 **Only one thing changes at a time.** Photos and laser sweeps are recorded in two passes over exactly the same spots, 4 m apart. One set of photos is then paired with sweeps taken at 0, 30, 60, 90 and 120 km/h. The street, the light and the camera are identical, so any difference in the reading is down to speed.
 
-**The truth is known, and checked.** The camera's mount is exact because I set it. To be sure the exported files say the same, the laser points are projected with them and compared with the distances CARLA itself reports behind each pixel. The shift that fits best is never more than a quarter of a pixel, or 0.02°: see [results/geometry](results/geometry).
+**The truth is known, and checked.** The camera's mount is exact because I set it. To be sure the exported files say the same, the laser points are projected with them and compared with the distances CARLA itself reports behind each pixel. Over the whole picture, the shift that fits best is never more than a quarter of a pixel, or 0.02°. Towards the left or right rim it is up to half a pixel: see [results/geometry](results/geometry).
 
 **The recordings look like KITTI's.** Same folder layout, same picture size and lens, same 64 beams. The monitor reads simulated and real drives with the same code.
 
 ## How the tests were kept fair
 
 - The drives were picked by rules that read nothing but each drive's number, its length and how far the car goes: [knock/pick_kitti_drives.py](knock/pick_kitti_drives.py). The third test takes every long drive that was left, so there was nothing to pick.
-- Everything was committed before a monitor ran on any drive of the test that followed. The tags `frozen-1`, `frozen-2` and `frozen-3` mark the three moments.
+- Before each test, the program, its settings and the list of drives were committed, and none of the three changed until the test was over. The tags `frozen-1`, `frozen-2` and `frozen-3` mark the three moments.
+- How the third test's results get counted did improve while it was running, before anyone had opened one. [The plan](knock/third_test.md) lists every such change.
 - After a test its drives count as seen. They may teach the next version, but they can't test it any more.
 - The raw results of the third test were committed before anyone read them.
-- Every number here is written by [a script](tools/summarise.py) from the result files. CI runs it again and fails if anything differs.
+- The tables, the charts and the test results are written by [a script](tools/summarise.py) from the result files. CI runs it again and fails if anything differs.
 
 ## What it still can't do
 
+- **It has never felt a real knock.** The drives are real, but I turn the camera in software, by an angle I know. A real knock can also bend, shift or blur the camera.
 - **It waits for the car to move.** A knock on a parked car is only noticed once the car has driven some 20 metres.
 - **It needs the car's speed**, to take the car's own motion out of the lidar's scan. KITTI has a precise GPS unit for that. Wheel speeds would do, but I have not tried them.
 - **It only looks for turning.** A camera that slides instead either passes for a turned one or goes unnoticed. In a quick try with the rules on three drives, 10 cm to the side read as 0.25° to 0.3°, below the alarm limit of 0.4°, and 20 cm as 0.6°.

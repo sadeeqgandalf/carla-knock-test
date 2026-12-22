@@ -582,6 +582,9 @@ def taken_away():
         healthy, one = [r for r in q if r["injected_deg"] == 0], [r for r in q if r["injected_deg"] == 1]
         out[name] = {"drives": len(files), "bad": count(healthy, bad), "windows": len(healthy), "fixed": count(one, lambda r: r["residual_deg"] <= 0.3), "errors": len(one),
                      "largest": round(max(r["estimate_deg"] for r in healthy), 1), "left": median([r["residual_deg"] for r in one])}
+    new = {d: rows(SECOND["folder"] / f"final_{d}.csv") for d in (ROOT / "knock" / SECOND["drives"]).read_text().split()}
+    large = {d: count(q, lambda r: r["error_deg"] >= ALARM) for d, q in new.items()}
+    out["new roads"] = {"drives": len(new), "windows": sum(map(len, new.values())), "bad": sum(large.values()), "on": count(large.values(), bool), "voted": count((r for q in new.values() for r in q), lambda r: r["exceeds"] > 0)}
     lines = [[label, of(o["bad"], o["windows"]), f"{o['largest']:g}°", of(o["fixed"], o["errors"]), degrees(o["left"]).lstrip("+")]
              for label, o in (("everything", out["all"]), ("edges need not stand out from their surroundings", out["no surroundings"]), ("beams not traced from their own laser", out["no lasers"]))]
     return out, table(["", "healthy windows misread", "largest healthy reading", "1° errors corrected to within 0.3°", "typically left over"], lines)
@@ -745,6 +748,12 @@ def learned():
     out["black"] = {r: [[round(-x["true_rx"], 2), round(-x["says_rx"], 2)] for x in cheats[r] if x["shown"] == "black photo"] for r in dict.fromkeys((runs[0], runs[-1]))}   # up is up
     tables, name = {}, lambda k: "Nothing is wrong" if k == "nothing wrong" else f"Turned {k.split()[0]}° to the {k.split()[1]}" if k.split()[1] in ("left", "right") else f"Tilted by {k.split()[0]}°" if k.split()[1] == "tilt" else f"Turned {k.split()[0]}° {k.split()[1]}"
     order = ["nothing wrong", *(f"{deg} {way}" for deg in ("0.5", "1", "2") for way in ("left", "right", "up", "down", "tilt"))]
+    alone = [x["road"] for x in exams[runs[0]] if x["knock"] == "nothing wrong"]
+    out["checks"] = {"all": len(alone), "separate": sum((alone.count(road) - 1) // 5 + 1 for road in set(alone))}       # 25 photos each, a new one every 5
+    if (folder / "processors.json").exists():
+        out["processors"] = p = json.loads((folder / "processors.json").read_text())
+        kinds = list(p["7 bits"])
+        tables["processors"] = table(["Away from PyTorch's answer, at most, in seven knocks", *kinds], [[name, *(f"{'**' * (not o[k]['passes'])}{o[k]['most_deg']:.2f}°, its give or take by {100 * o[k]['width_off']:.0f}%{'**' * (not o[k]['passes'])}" for k in kinds)] for name, o in (("weights in 8 bits", p["8 bits"]), ("weights in 7 bits", p["7 bits"]))])
     tables["exam"] = table(["Checks that say “knocked”", *(RUNS[r] for r in runs)], [[name(k), *(of(*out["exam"][r][k]) for r in runs)] for k in order if k in out["exam"][runs[0]]])
     tell = lambda c: f"reads {abs(c['reads']['up or down']):.0f}% of the turn, says ±{c['says']:.1f}°"
     tables["cheat"] = table(["What it gets to see", *(RUNS[r] for r in runs)], [[f"{label}", *(tell(out["cheat"][r][k]) for r in runs)] for label, k in (("Everything", "everything"), ("A black photo", "black photo"), ("The photo of another road", "wrong photo")) if k in out["cheat"][runs[0]]])
@@ -816,7 +825,15 @@ def causes(speed, wall, place_count, vote, away):
          f"Count an edge only for how far it stands out from the {away['radius']} pixels around it (`--surroundings {away['radius']}`). That leaves {percent(now['bad'], now['windows'])}."],
         ["**A real lidar does not shine from one point.** KITTI's lasers sit 12 or 20 cm above the point the scan is measured from. Seen from there, the ring that passed over a near edge can seem to run below it, and half-way goes the wrong way.",
          f"It could not show in CARLA, where every laser is at that point. On the real drives, without this fix, {percent(no_trace['bad'], no_trace['windows'])} of checks read as knocked.",
-         f"Measure where each laser sits from the scan itself, and follow the beam from there (`--place beam`). That leaves {percent(now['bad'], now['windows'])}. What remains of a one-degree error after correcting it falls from {degrees(no_trace['left']).lstrip('+')} to {degrees(now['left']).lstrip('+')}."]])
+         f"Measure where each laser sits from the scan itself, and follow the beam from there (`--place beam`). That leaves {percent(now['bad'], now['windows'])}. What remains of a one-degree error after correcting it falls from {degrees(no_trace['left']).lstrip('+')} to {degrees(now['left']).lstrip('+')}."]]) + "\n" + seen_before(away)
+
+
+def seen_before(away):
+    """The settings were chosen on these drives, so what is left there is too good to be true. Say what it was on new ones."""
+    now, new = away["all"], away["new roads"]
+    words = {1: "one", 2: "two", 3: "three", 4: "four"}
+    return (f"The {percent(now['bad'], now['windows'])} at the end is from the {now['drives']} drives on which the settings were chosen, so it flatters them. On the ten new drives of the second blind test, {percent(new['bad'], new['windows'])} of checks read that much with all six fixes, "
+            f"every one of them on {words.get(new['on'], new['on'])} of the ten. After the vote it was {percent(new['voted'], new['windows'])}.\n")
 
 
 def fill(path, parts):
@@ -858,7 +875,8 @@ def main():
         if "time" in net:
             spent = net["time"]["int8"]
             facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
-        fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "clear": f"even {rehearsed['together']['stretch']} times as wide, the margin of a whole check was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5", "tilt": f"{net['cheat'][best]['everything']['reads']['tilt']:.0f}% of it"})
+        fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
+                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "clear": f"even {rehearsed['together']['stretch']} times as wide, the margin of a whole check was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5", "tilt": f"{net['cheat'][best]['everything']['reads']['tilt']:.0f}% of it"})
     if last:
         text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x)]
     if rehearsed:
@@ -870,7 +888,7 @@ def main():
     if first:
         text += ["## First blind test: fifteen KITTI drives\n", *first_tables]
     if away:
-        text += ["## What the two later fixes add\n", "The final settings on the 27 real drives seen before the second blind test, then without one of the two. Every reading of 0.4° or more counts here, whether or not the scenes back it, and there is no second search.\n", away_table]
+        text += ["## What the two later fixes add\n", "The final settings on the 27 real drives seen before the second blind test, then without one of the two. Every reading of 0.4° or more counts here, whether or not the scenes back it, and there is no second search.\n", away_table, seen_before(away)]
     if big_table:
         text += ["## Big knocks\n", "Far larger than any the settings were chosen on, on the same 27 real drives, each in a random direction. One check each.\n", big_table]
     if along:

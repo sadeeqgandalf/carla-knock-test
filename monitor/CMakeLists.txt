@@ -100,6 +100,10 @@ if(CDM_BUILD_TESTS)
     tests/test_monitor.cpp
     tests/test_network.cpp
     tests/test_io.cpp)
+  if(CDM_NETWORK)   # the network itself, against what PyTorch answered: net/ and docs/data/ of this repository
+    target_sources(cdm_tests PRIVATE tests/test_same_answers.cpp)
+    target_compile_definitions(cdm_tests PRIVATE CDM_REPO="${CMAKE_CURRENT_SOURCE_DIR}/..")
+  endif()
   target_link_libraries(cdm_tests PRIVATE cdm GTest::gtest_main)
   target_compile_options(cdm_tests PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
   include(GoogleTest)

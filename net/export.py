@@ -14,6 +14,11 @@ is plain geometry and stays in C++, where it can be tested with numbers worked o
 Shrinking stores each number in 8 bits instead of 32. For that you have to know how large the numbers get in every
 layer, so a few hundred examples from the *practice* roads run through it first. That is called calibration too, but
 has nothing to do with the camera's.
+
+The weights use only 7 of their 8 bits. A processor without special instructions for such networks (VNNI) adds two
+products in 16 bits, and with all 8 bits such a sum can overflow. It is then cut off, without a word. Our first file did
+that: on the laptop it was 0.03 degrees away from PyTorch, on an older processor 0.18. Now both say the same.
+monitor/tests/test_same_answers.cpp checks it on whatever processor it runs.
 """
 import argparse
 import json
@@ -49,7 +54,11 @@ def pack(a):
     net.load_state_dict(torch.load(a.net, weights_only=True, map_location="cpu"))
     car, shapes = Car(net).eval(), (torch.rand(1, 1, HIGH, WIDE), torch.rand(1, 6, HIGH, WIDE))
     torch.onnx.export(car, shapes, a.out / "net.onnx", input_names=["photo", "dots"], output_names=["slide", "weight"], opset_version=20, dynamo=True, external_data=False)
-    onnx.checker.check_model(str(a.out / "net.onnx"))
+    model = onnx.load(str(a.out / "net.onnx"))
+    for node in model.graph.node:
+        del node.metadata_props[:]        # PyTorch notes for every layer which line of which file it comes from, home folder and all
+    onnx.checker.check_model(model)
+    onnx.save(model, str(a.out / "net.onnx"))
 
     # Examples to measure the size of the numbers with, from the roads it practised on, turned as in practice.
     roads = Roads(a.roads, split(a.roads)[0])
@@ -103,7 +112,7 @@ def shrink(a):
     compare(a, "net.onnx")
     quant_pre_process(str(a.out / "net.onnx"), str(a.out / "ready.onnx"), skip_symbolic_shape=True)   # every size is fixed, nothing to work out
     quantize_static(str(a.out / "ready.onnx"), str(a.out / "net.int8.onnx"), Reader(), quant_format=QuantFormat.QDQ, per_channel=True, activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8,
-                    calibrate_method=CalibrationMethod.MinMax, op_types_to_quantize=["Conv", "MatMul", "Add", "Relu"] if a.ops is None else a.ops, nodes_to_exclude=a.leave)
+                    reduce_range=a.bits == 7, calibrate_method=CalibrationMethod.MinMax, op_types_to_quantize=["Conv", "MatMul", "Add", "Relu"] if a.ops is None else a.ops, nodes_to_exclude=a.leave)
     (a.out / "ready.onnx").unlink()
     compare(a, "net.int8.onnx")
     print("size:", ", ".join(f"{n} {(a.out / n).stat().st_size / 1e6:.2f} MB" for n in ("net.onnx", "net.int8.onnx")))
@@ -134,6 +143,7 @@ if __name__ == "__main__":
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--threads", type=int, nargs="*", default=[1, 2, 4])
     p.add_argument("--rounds", type=int, default=400)
+    p.add_argument("--bits", type=int, choices=[7, 8], default=7, help="how many bits of a weight to use")
     p.add_argument("--ops", nargs="*", help="which kinds of layers to shrink")
     p.add_argument("--leave", nargs="*", default=[], help="layers to leave alone, by name")
     a = p.parse_args()
