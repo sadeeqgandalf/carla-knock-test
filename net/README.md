@@ -73,6 +73,10 @@ Ten whole roads it never practised on, the same checks as the hand-made rules ge
 
 I chose between the networks on these ten roads, so they can't be the final word. That is the [third blind test](../knock/third_test.md), on 19 roads that neither the network nor I had seen. [check.py](check.py)
 
+<!-- begin blind -->
+The test is not finished yet.
+<!-- end blind -->
+
 ## Is "give or take 0.1°" true?
 
 A bell curve makes a promise: 68 of 100 true answers lie inside the give or take, and 95 inside twice as much. So I counted.
@@ -85,6 +89,9 @@ A bell curve makes a promise: 68 of 100 true answers lie inside the give or take
 <!-- end widths -->
 
 On roads it had practised on, the network was honest. On new ones it was too sure of itself, because there it makes larger mistakes and doesn't know. One number repairs that. It is found on roads the network never practised on, it stretches every give or take by the same factor, and it changes no answer. With the number found on nine of the ten roads and tried on the tenth, the result is the same. [widths.py](widths.py)
+
+<!-- begin promise -->
+<!-- end promise -->
 
 ## Into the car
 

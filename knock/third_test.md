@@ -43,4 +43,6 @@ The plan above stands as it was committed. Since then two weak spots turned up, 
 
 **The two questions to answer.** Do the repaired rules raise fewer false alarms than the first monitor? And is the network better than the repaired rules: fewer false alarms, and more of the 0.5° errors noticed? Whichever way it comes out, it goes on the front page.
 
+**How the two questions get answered.** Added while the test was running, before anyone had seen a result. All versions drive the same roads, so we compare them road by road: the difference between the two, again with the wider one of two ranges. One comes from drawing whole roads again and again. The other asks what pure luck could do, if a coin decided every case that only one of the two has. Four false alarms against none looks clear, but a coin does that in one of eight tries. If zero lies inside the range, the answer is "these roads can't tell". The sentences for every outcome are already written, in `verdict()` in [tools/summarise.py](../tools/summarise.py).
+
 **What it cannot show.** The car is on watch for 50 minutes at most. If a version raises no false alarm at all, its true rate can still be as high as 0.7 in ten minutes, or 4 in an hour. Showing one an hour takes about four hours without a false alarm.
