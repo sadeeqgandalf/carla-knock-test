@@ -55,6 +55,13 @@ The same runs on the ten drives of the second test, to try out the whole machine
 | as the network says it | 23% (11 to 41) | 46% (30 to 65) |
 | 3.42 times as wide | 67% (46 to 80) | 97% (80 to 100) |
 
+### Do both lean the same way on the same day?
+
+| Nothing is wrong. Read as turned to the right by, on average | drives | repaired rules | network |
+|---|---|---|---|
+| 2011-09-26 | 9 | +0.07°, 9 of 9 to the right | +0.05°, 9 of 9 to the right |
+| 2011-09-29 | 1 | −0.02°, 0 of 1 to the right | −0.01°, 0 of 1 to the right |
+
 ### Drive by drive
 
 | drive | minutes | before | all six fixes | repaired rules | network |

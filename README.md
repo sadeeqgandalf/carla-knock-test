@@ -17,7 +17,7 @@ The third blind test has been planned, and is not finished. Until then: [the fir
 <!-- begin lasttable -->
 <!-- end lasttable -->
 
-*In brackets: the range that fits the evidence, in 95 of 100 cases. A check compares the two sensors over 25 scenes, some 7.5 seconds of driving, and two bad ones in a row switch the light on. [The plan](knock/third_test.md) was written before any of these drives was opened. Every table, drive by drive: [results/README.md](results/README.md).*
+[The plan](knock/third_test.md) was written before any of these drives was opened. Every table, drive by drive: [results/README.md](results/README.md).
 
 ## How it got there
 
