@@ -120,10 +120,11 @@ if __name__ == "__main__":
     a.add_argument("--same", action="store_true", help="without the extra variety")
     a.add_argument("--last", action="store_true", help="keep the last weights, not the average")
     a.add_argument("--every", type=int, default=200)
+    a.add_argument("--seed", type=int, default=1, help="another random start, to see how much of a result is luck")
     a = a.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
 
-    torch.manual_seed(1)
+    torch.manual_seed(a.seed)
     practise, checked = split(a.roads)
     roads, exam = Roads(a.roads, practise), Roads(a.roads, checked)
     net = Net().cuda()
@@ -132,10 +133,10 @@ if __name__ == "__main__":
     average = copy.deepcopy(net)
     print(f"{sum(p.numel() for p in net.parameters()) / 1e6:.2f} million weights; {len(roads)} photos from {len(practise)} roads to practise, {len(exam)} from {len(checked)} to check", flush=True)
     adam = torch.optim.AdamW(net.parameters(), a.rate, weight_decay=1e-2)
-    batches = feeder(roads, a.batch, seed=1)
+    batches = feeder(roads, a.batch, seed=a.seed)
     vote_loss = bell_curve_loss if a.plain else patient_bell_curve_loss
 
-    log = {"weights": sum(p.numel() for p in net.parameters()), "minutes": a.minutes, "photos": len(roads), "plain": a.plain, "turn": a.turn, "view": a.view, "strangers": a.strangers, "same": a.same, "last": a.last, "batch": a.batch, "start": a.start and a.start.parent.name, "steps": [], "started": time.time()}
+    log = {"weights": sum(p.numel() for p in net.parameters()), "minutes": a.minutes, "photos": len(roads), "plain": a.plain, "seed": a.seed, "turn": a.turn, "view": a.view, "strangers": a.strangers, "same": a.same, "last": a.last, "batch": a.batch, "start": a.start and a.start.parent.name, "steps": [], "started": time.time()}
     start, step, running = time.time(), 0, []
     while True:
         gone = (time.time() - start) / 60 / a.minutes            # 0 at the start, 1 at the end
