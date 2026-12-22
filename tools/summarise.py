@@ -683,6 +683,22 @@ def promise(test):
     return text + " In brackets: the 95% range.\n"
 
 
+def detail():
+    """What may the photo at its full size be worth? Asked the cheap way: by taking detail away. The rule and all of these words were written before the two trainings."""
+    logs = [[RESULTS / f"net/practice_{r}.json" for r in names] for names in (("plain", "plain_2"), ("coarse", "coarse_2"))]
+    if not all(f.exists() for q in logs for f in q):
+        return None, ""
+    half, quarter = ([min(json.loads(f.read_text())["steps"], key=lambda x: abs(x["step"] - 16000)) for f in q] for q in logs)      # as many steps for each
+    off = lambda q, k=None: sum(x["off"] if k is None else x["axes"][k] for x in q) / len(q)
+    worse = off(quarter) / off(half)
+    hope = off(half) / worse
+    out = {"half": [round(x["off"], 3) for x in half], "quarter": [round(x["off"], 3) for x in quarter], "worse": round(worse, 3), "hope": round(hope, 3), "tilt": [round(off(q, 2), 3) for q in (half, quarter)], "sideways": [round(off(q, 1), 3) for q in (half, quarter)]}
+    said = (f"With half the detail one photo is off by {' and '.join(f'{x:.2f}°' for x in out['quarter'])}, instead of {' and '.join(f'{x:.2f}°' for x in out['half'])}. That's {100 * (worse - 1):.0f}% worse. Sideways it went from {out['sideways'][0]:.3f}° to {out['sideways'][1]:.3f}°, the tilt from {out['tilt'][0]:.2f}° to {out['tilt'][1]:.2f}°. "
+            + (f"So detail matters, and the full photo could bring the {off(half):.2f}° down to about {hope:.2f}°. That's the most to hope for, because such gains tend to shrink. It's worth a night.\n" if worse >= 1.25 else
+               "By my rule that's too little. The size of the photo isn't what holds the network back, and I've saved myself a rebuild and a night.\n"))
+    return out, said
+
+
 def again(test, now):
     """The tested network file was replaced afterwards, see net/processors.py. All roads once more with the new one, check by check: what has changed?"""
     drives = (ROOT / "knock" / test["drives"]).read_text().split()
@@ -1154,6 +1170,7 @@ def main():
     net, net_tables = learned()
     if net:
         net["worth"], worth_table = worth()
+        net["detail"], detail_said = detail()
     if last:
         last["moved"], moved_table, moved_said = moved(THIRD)
         last["again"], again_said = again(THIRD, AGAIN)
@@ -1172,7 +1189,7 @@ def main():
             spent = net["time"]["int8"]
             facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
         fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "lean": leaning(rehearsed, last), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
-                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "ablation": ablation()[1], "worth": worth_table, "clear": cautious(THIRD, last) if last else f"With a clean lens it would change no check: even {rehearsed['together']['stretch']} times as wide, the margin was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5.", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
+                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "ablation": ablation()[1], "worth": worth_table, "detail": detail_said, "clear": cautious(THIRD, last) if last else f"With a clean lens it would change no check: even {rehearsed['together']['stretch']} times as wide, the margin was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5.", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
     if last:
         text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", newer(last["again"], "../net/README.md"), *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x), "### With the bar at other heights\n", "Worked out after the results were read. 5 pixels is the height that was tested.\n", moved_table]
     if rehearsed:

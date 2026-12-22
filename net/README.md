@@ -164,6 +164,16 @@ That rule makes a prediction, and it can be checked without driving anywhere: pr
 | 108 roads | 0.24° |  |  |
 <!-- end worth -->
 
+## Would a sharper photo help?
+
+The network sees every photo at half its size. The rules see all of it. For the full size I'd have to rebuild a good part of this, and then practise for a night. So first the cheap question: what does it cost to take detail *away*? The same network practises again, but photo and dots are drawn at half the size once more and stretched back (`--coarse 2`).
+
+People who train language models decide like that too: small runs first, a line through them, and only then the big one. On such a line, twice as much always helps by the same factor (D2L 11.9.4, page 470).
+
+**The rule, written down before the training:** if half the detail makes it at least 25% worse, then twice the detail could make it 20% better, and that's worth a night. If not, the size of the photo isn't what holds it back.
+
+<!-- begin detail --><!-- end detail -->
+
 ## Is "give or take 0.1°" true?
 
 A bell curve makes a promise: 68 of 100 true answers lie inside the give or take, and 95 inside twice as much. So I counted.

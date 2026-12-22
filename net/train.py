@@ -78,7 +78,7 @@ def mean(rows, k):
 
 
 @torch.no_grad()
-def check(net, roads, photos=480, size=24, shown="right"):
+def check(net, roads, photos=480, size=24, shown="right", coarse=1):
     """The same photos and the same knocks every time. How far off is one answer, and does it know?
 
     To see whether it cheats: take the dots away, or show it the photo of another place. It should then be lost, and say
@@ -94,7 +94,7 @@ def check(net, roads, photos=480, size=24, shown="right"):
         for i in range(0, photos, size):
             batch = send(roads.batch(which[i:i + size]))
             n = len(batch[0])
-            photo, dots, _, truth = example(batch, straight(n), random_knock(n), practice=False)
+            photo, dots, _, truth = example(batch, straight(n), random_knock(n), practice=False, coarse=coarse)
             photo = photo.roll(1, 0) if shown == "wrong" else photo
             dots = torch.zeros_like(dots) if shown == "blank" else dots
             with torch.autocast("cuda", dtype=torch.bfloat16):
@@ -123,6 +123,7 @@ if __name__ == "__main__":
     a.add_argument("--start", type=Path, help="go on from these weights instead of from random ones")
     a.add_argument("--plain", action="store_true", help="the loss exactly as in the book, without patience. It did a little better, see net/README.md")
     a.add_argument("--flat", action="store_true", help="turns anywhere up to 3.5 degrees, without the extra helping of small ones. Is that what makes it timid? See timid.py")
+    a.add_argument("--coarse", type=int, default=1, help="2: with half the detail, to see what more detail may be worth")
     a.add_argument("--turn", choices=["photo", "dots"], default="photo", help="what gets turned in practice. In a car it is the photo")
     a.add_argument("--view", type=float, nargs=3, default=(3.0, 8.0, 3.0), help="how far the whole view turns at random, in degrees")
     a.add_argument("--strangers", type=int, default=2, help="so many of every batch get the photo of another road")
@@ -146,18 +147,18 @@ if __name__ == "__main__":
     batches = feeder(roads, a.batch, seed=a.seed)
     vote_loss = bell_curve_loss if a.plain else patient_bell_curve_loss
 
-    log = {"weights": sum(p.numel() for p in net.parameters()), "minutes": a.minutes, "photos": len(roads), "roads": practise, "plain": a.plain, "flat": a.flat, "seed": a.seed, "turn": a.turn, "view": a.view, "strangers": a.strangers, "same": a.same, "last": a.last, "batch": a.batch, "start": a.start and a.start.parent.name, "steps": [], "started": time.time()}
+    log = {"weights": sum(p.numel() for p in net.parameters()), "minutes": a.minutes, "photos": len(roads), "roads": practise, "plain": a.plain, "flat": a.flat, "coarse": a.coarse, "seed": a.seed, "turn": a.turn, "view": a.view, "strangers": a.strangers, "same": a.same, "last": a.last, "batch": a.batch, "start": a.start and a.start.parent.name, "steps": [], "started": time.time()}
     start, step, running = time.time(), 0, []
     while True:
         minute = (time.time() - start) / 60
         gone = step / a.steps if a.steps else minute / a.minutes  # 0 at the start, 1 at the end
         if step % a.every == 0 or gone >= 1:
             best = net if a.last else average
-            row = {"step": step, "seen": step * a.batch, "minute": minute, "loss": mean(running, 0), "place": mean(running, 1), **check(best, exam)}
+            row = {"step": step, "seen": step * a.batch, "minute": minute, "loss": mean(running, 0), "place": mean(running, 1), **check(best, exam, coarse=a.coarse)}
             for shown in ("blank", "wrong"):
-                lost = check(best, exam, 240, shown=shown)
+                lost = check(best, exam, 240, shown=shown, coarse=a.coarse)
                 row[shown], row[f"{shown}_says"] = lost["off"], lost["says"]
-            row["practised"] = check(best, roads, 480)["off"]
+            row["practised"] = check(best, roads, 480, coarse=a.coarse)["off"]
             log["steps"].append(row)
             log["done"], log["minutes"] = gone >= 1, minute if a.steps else a.minutes
             (a.out / "log.part").write_text(json.dumps(log))
@@ -171,7 +172,7 @@ if __name__ == "__main__":
             group["lr"] = a.rate * (min(1, step / 300) * 0.5 * (1 + math.cos(math.pi * min(1, gone))) + 0.002)
         batch = send(batches.get())
         n, own = len(batch[0]), len(batch[0]) - a.strangers      # the last few of the batch swap photos, so nothing fits
-        photo, dots, truth_slide, truth = example(batch, random_window(n, a.view), random_knock(n, flat=a.flat), variety=not a.same, turned=a.turn)
+        photo, dots, truth_slide, truth = example(batch, random_window(n, a.view), random_knock(n, flat=a.flat), variety=not a.same, turned=a.turn, coarse=a.coarse)
         photo = torch.cat([photo[:own], photo[own:].roll(1, 0) if a.strangers > 1 else photo[own:]])
         with torch.autocast("cuda", dtype=torch.bfloat16):
             slide, log_var, fits = net(photo, dots)

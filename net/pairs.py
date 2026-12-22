@@ -62,8 +62,8 @@ def look(photo, K, view):
     return F.grid_sample(photo, grid, mode="bilinear", padding_mode="border", align_corners=False)
 
 
-def draw(dots, R):
-    """The dots as the car believes them to be: a picture of nearness and shine. Where two meet, the nearer one wins."""
+def draw(dots, R, coarse=1):
+    """The dots as the car believes them to be: a picture of nearness and shine. Where two meet, the nearer one wins. For `coarse`, see example()."""
     n = len(dots)
     p = torch.einsum("nij,nkj->nki", R, dots[..., :3])
     z = p[..., 2].clamp(min=0.1)
@@ -72,8 +72,9 @@ def draw(dots, R):
     seen = (dots[..., 2] > 1) & (p[..., 2] > 1) & (u >= 0) & (u < WIDE) & (v >= 0) & (v < HIGH)
     near = (1 - z.log() / math.log(80)).clamp(0.001, 1)            # 0 at 80 m, about a half at 10 m
     both = (near * 10000).round() * 256 + dots[..., 3]             # one number, so that shine travels with nearness
-    flat = torch.zeros(n, HIGH * WIDE, device=dots.device).scatter_reduce_(1, torch.where(seen, v * WIDE + u, 0), torch.where(seen, both, 0.0), "amax")
-    flat = flat.view(n, 1, HIGH, WIDE)
+    high, wide = HIGH // coarse, WIDE // coarse
+    flat = torch.zeros(n, high * wide, device=dots.device).scatter_reduce_(1, torch.where(seen, v // coarse * wide + u // coarse, 0), torch.where(seen, both, 0.0), "amax")
+    flat = flat.view(n, 1, high, wide).repeat_interleave(coarse, 2).repeat_interleave(coarse, 3)
     full = F.max_pool2d(flat, (5, 3), 1, (2, 1))                   # the rings are 3 pixels apart: fill the gaps
     parts = [f(x) for x in (flat, full) for f in (lambda x: (x / 256).floor() / 10000, lambda x: x % 256 / 255, lambda x: (x > 0).float())]
     return torch.cat(parts, 1)                                     # nearness, shine, is there a dot; as measured and filled
@@ -151,10 +152,13 @@ def random_knock(n, most=3.5, device="cuda", flat=False):
     return torch.where((kind < 0.5)[:, None], w, torch.where((kind < 0.83)[:, None], small, one)).clamp(-most, most)
 
 
-def example(batch, window, knock, practice=True, variety=True, turned="photo"):
+def example(batch, window, knock, practice=True, variety=True, turned="photo", coarse=1):
     """One batch: the photo, the drawn dots, and the answers. In practice the light and the side of the road vary too,
-    and with `variety` also how sharp the photo is, how many dots there are, and where exactly the lidar sits."""
+    and with `variety` also how sharp the photo is, how many dots there are, and where exactly the lidar sits.
+    With coarse=2 photo and dots are drawn at half the size and stretched again: the same network, with half the detail."""
     photo, dots, K = batch
+    if coarse > 1:
+        photo = F.interpolate(F.avg_pool2d(photo, coarse, ceil_mode=True), scale_factor=coarse, mode="bilinear", align_corners=False)
     if practice and variety:
         n, m, on = *dots.shape[:2], dots.device
         kept = torch.rand(n, m, 1, device=on) > torch.rand(n, 1, 1, device=on) * 0.6                  # up to 60% of the dots missing
@@ -163,9 +167,9 @@ def example(batch, window, knock, practice=True, variety=True, turned="photo"):
     # How far every patch of dots has to slide to sit right again is the label. It is the same either way.
     R = turn(knock)
     if turned == "photo":
-        seen, drawn, slide = look(photo, K, R.transpose(1, 2) @ window), draw(dots, window), slide_of(R)
+        seen, drawn, slide = look(photo, K, R.transpose(1, 2) @ window), draw(dots, window, coarse), slide_of(R)
     else:
-        seen, drawn, slide = look(photo, K, window), draw(dots, R @ window), slide_of(R)
+        seen, drawn, slide = look(photo, K, window), draw(dots, R @ window, coarse), slide_of(R)
     if practice:
         n, on = len(photo), photo.device
         if variety:
