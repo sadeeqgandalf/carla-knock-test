@@ -15,6 +15,16 @@ On real drives there is no way to know why, because nobody knows exactly how the
 Fifteen KITTI drives, chosen by number and length alone, and first shown to the monitor after its settings were frozen:
 
 <!-- begin blind -->
+|  | before | after the four fixes |
+|---|---|---|
+| Nothing is wrong. **Does the alarm go off?** | **on 7 of 15 drives** | **on 4 of 15 drives** |
+| Nothing is wrong. Single checks that read as knocked | 68 of 224 (30%) | 20 of 176 (11%) |
+| The camera is 0.5° out. Is the window flagged? | 193 of 224 (86%) | 158 of 176 (90%) |
+| The camera is 0.75° out. Is the window flagged? | 223 of 224 (100%) | 163 of 176 (93%) |
+| The camera is 1° out. Is the window flagged? | 224 of 224 (100%) | 169 of 176 (96%) |
+| The camera is 1° out. Is it corrected to within 0.3°? | 120 of 224 (54%) | 123 of 176 (70%) |
+| Knocked by 0.5° half-way, on drives that are otherwise quiet. Does the alarm follow? | 5 of 8 replays, 4.8 s later | 3 of 8 replays, 8.5 s later |
+| Knocked by 1° half-way, on drives that are otherwise quiet. Does the alarm follow? | 5 of 8 replays, 5.5 s later | 3 of 8 replays, 8.7 s later |
 <!-- end blind -->
 
 ![Every check on each of the fifteen drives, before and after the four fixes](docs/blind.svg)
@@ -26,6 +36,12 @@ Every other table: [results/README.md](results/README.md).
 ## What was fooling it
 
 <!-- begin causes -->
+| What fools it | How the simulator shows it, with nothing wrong | The fix |
+|---|---|---|
+| **The lidar turns while the car drives.** It sees the left a moment before the photo and the right a moment after, so the dots slide as if the camera had been turned. | Same street, same photos: the sideways reading goes from −0.03° standing still to −0.10° at 120 km/h. | Move every point to where it was at the moment of the photo (`--sweep cw`). At 120 km/h it reads +0.00°. |
+| **The last laser ring to hit a wall lands just under its top edge**, never above it. Along a wall every scene is wrong the same way. | 28 of 220 checks read as knocked. | Put the edge half-way to the ring that passed over it (`--place boundary`). Then it is 12 of 220. |
+| **A parked car sees one scene 25 times.** The monitor adds up 25 scenes so that their oddities average out, and here nothing does. | 15% of checks read as knocked with one place in the window, 5% with 25. | Count a scene only once the car has moved a metre (`--min-travel 1`). |
+| **A few odd scenes can outweigh all the others.** A real knock is wrong in every scene. | Of the 220 checks with the fixes above, 12 still read as knocked. | Let every scene vote, and ignore a reading they don't back (`--min-agreement 5.5`). That leaves 3, and keeps 99% of the real errors found. |
 <!-- end causes -->
 
 <details>
@@ -44,7 +60,7 @@ Every other table: [results/README.md](results/README.md).
 
 **Only one thing changes at a time.** Photos and laser sweeps are recorded in two passes over exactly the same spots, 4 m apart. One set of photos is then paired with sweeps taken at 0, 30, 60, 90 and 120 km/h. The street, the light and the camera are identical, so any difference in the reading is down to speed.
 
-**The truth is known, and checked.** The camera's mount is exact because I set it. To be sure the exported files say the same, the laser points are projected with them and compared with the distances CARLA itself reports behind each pixel. If the files were off, some small shift of the picture would fit better. None did: see [results/geometry](results/geometry).
+**The truth is known, and checked.** The camera's mount is exact because I set it. To be sure the exported files say the same, the laser points are projected with them and compared with the distances CARLA itself reports behind each pixel. The shift that fits best is never more than a quarter of a pixel, or 0.02°: see [results/geometry](results/geometry).
 
 **The recordings look like KITTI's.** Same folder layout, same picture size and lens, same 64 beams. The monitor reads simulated and real drives with the same code and cannot tell which is which.
 
@@ -59,7 +75,7 @@ Every other table: [results/README.md](results/README.md).
 
 - **It needs the car's speed.** The correction takes speed and turning rate from the car. KITTI has a precise GPS unit for that; wheel speeds would do, but I have not tried them.
 - **Rotation only.** A camera that slides sideways without turning goes unnoticed.
-- **CARLA is cleaner than the world.** No traffic, no wet lenses, no vibration, and leaves that do not move. It was good for finding causes. The fifteen real drives are the evidence.
+- **CARLA is cleaner than the world.** No traffic, no vibration, and leaves that do not move. At night and in the rain only the photos change: a real lidar would also see the drops. The simulator was good for finding causes. The fifteen real drives are the evidence.
 
 ## Run it
 

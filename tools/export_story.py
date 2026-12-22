@@ -4,6 +4,7 @@
     tools/export_story.py votes --drive DRIVE --first 20 --stride 1 --knock 0.3,0.9,-0.2
     tools/export_story.py knock --drive DRIVE --knock-frame 240 --fps 24
     tools/export_story.py stairs --drive DRIVE --frame 150 --box 1010,205,190,70
+    tools/export_story.py weather --drive DATA/Town02 --frame 220
 """
 import argparse
 import csv
@@ -81,9 +82,16 @@ def stairs(a):
     print("wall-top points in the picture:", len(keep(hit)))
 
 
+def weather(a):
+    """One spot at noon, at night and in heavy rain."""
+    for kind, name in (("ClearNoon", "noon"), ("ClearNight", "night"), ("HardRainNoon", "rain")):
+        photo = Image.open(a.drive / f"{kind}--060kmh_sync/image_02/data/{a.frame:010d}.png").convert("RGB")
+        photo.resize((828, round(828 * photo.height / photo.width)), Image.LANCZOS).save(DATA / f"{name}.jpg", quality=86)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["votes", "knock", "stairs"])
+    ap.add_argument("what", choices=["votes", "knock", "stairs", "weather"])
     ap.add_argument("--drive", type=lambda s: Path(s).expanduser(), required=True)
     ap.add_argument("--first", type=int, default=0)
     ap.add_argument("--stride", type=int, default=1)
@@ -93,4 +101,4 @@ if __name__ == "__main__":
     ap.add_argument("--frame", type=int, default=150)
     ap.add_argument("--box", default="1010,205,190,70", help="part of the photo to enlarge: left, top, width, height")
     args = ap.parse_args()
-    {"votes": votes, "knock": knock, "stairs": stairs}[args.what](args)
+    {"votes": votes, "knock": knock, "stairs": stairs, "weather": weather}[args.what](args)

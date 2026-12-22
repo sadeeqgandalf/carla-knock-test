@@ -48,10 +48,15 @@ $("places").innerHTML = results.places.map((p) => {
 // ---- knocks, night and rain in the simulator
 if (results.knocks.length) {
   const by = Object.fromEntries(results.knocks.map((k) => [k.photos, k.new]));
-  const knocked = [by["Knock0.5"], by["Knock1.0"]].filter(Boolean), metres = knocked.flatMap((k) => k.metres).sort((a, b) => a - b);
-  if (knocked.length) $("knocks-note").textContent = `Over ${knocked[0].towns} towns and two sizes of knock, half a degree and one degree, the alarm followed ${add(knocked, (k) => k.noticed)} times out of ${add(knocked, (k) => k.towns)}, typically ${metres[metres.length >> 1]} metres down the road.`;
+  const knocked = [by["Knock0.5"], by["Knock1.0"]], metres = knocked.flatMap((k) => k.metres).sort((a, b) => a - b);
+  const missed = add(knocked, (k) => k.towns - k.noticed - k.false), early = add(knocked, (k) => k.false);
+  $("knocks-note").textContent = `In ${knocked[0].towns} towns I did this twice, with knocks of half a degree and of one degree in random directions. The alarm followed ${add(knocked, (k) => k.noticed)} times out of ${add(knocked, (k) => k.towns)}, typically ${metres[metres.length >> 1]} metres down the road.` +
+    (early ? ` ${early === 1 ? "Once" : `${early} times`} it was already on by mistake.` : "") + (missed ? ` ${missed === 1 ? "Once" : `${missed} times`} it never came.` : "");
   const shots = [["ClearNoon", "noon", "Noon"], ["ClearNight", "night", "Night"], ["HardRainNoon", "rain", "Heavy rain"]];
-  if (shots.every(([k]) => by[k])) $("weather").innerHTML = shots.map(([k, file, label]) => `<figure><img src="data/${file}.jpg" alt="The same street: ${label.toLowerCase()}" loading="lazy"><figcaption><b>${label}</b>${by[k].false ? `False alarm in ${by[k].false} of ${by[k].towns} towns` : `No false alarm in ${by[k].towns} towns`}</figcaption></figure>`).join("");
+  if (shots.every(([k]) => by[k])) {
+    $("weather").innerHTML = shots.map(([k, file, label]) => `<figure><img src="data/${file}.jpg" alt="The same street: ${label.toLowerCase()}" loading="lazy"><figcaption><b>${label}</b>${by[k].false ? `False alarm in ${by[k].false} of ${by[k].towns} towns` : `No false alarm in ${by[k].towns} towns`}</figcaption></figure>`).join("");
+    $("weather-note").hidden = false;
+  }
 }
 
 // ---- the blind test, drive by drive

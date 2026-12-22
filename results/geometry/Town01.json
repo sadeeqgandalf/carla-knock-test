@@ -1,0 +1,12 @@
+{
+ "points": 192631,
+ "wrong_surface_percent": 6.04,
+ "best_shift_px": [
+  0.25,
+  0.0
+ ],
+ "wrong_at_best_percent": 6.03,
+ "best_sideways_shift_left_px": -0.5,
+ "best_sideways_shift_middle_px": 0.0,
+ "best_sideways_shift_right_px": 0.25
+}
