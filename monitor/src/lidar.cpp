@@ -77,7 +77,8 @@ std::vector<Laser> measure_lasers(const LidarScan& scan, const std::vector<int>&
     const double slope = cov / var_d;
     lasers[k].slope = static_cast<float>(slope);
     lasers[k].height = static_cast<float>((s.z - slope * s.d) / s.n);
-    lasers[k].known = std::sqrt(std::max(0.0, var_z - slope * cov)) < kMaxLeftoverM;
+    lasers[k].leftover = static_cast<float>(std::sqrt(std::max(0.0, var_z - slope * cov)));
+    lasers[k].known = static_cast<double>(lasers[k].leftover) < kMaxLeftoverM;
     measured[k] = lasers[k].known;
   }
   for (std::size_t k = 0; k < sums.size(); ++k) {

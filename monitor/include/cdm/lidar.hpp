@@ -32,6 +32,7 @@ std::vector<int> split_rings(const LidarScan& scan);
 struct Laser {
   float height = 0.f;   ///< metres above the scan's origin
   float slope = 0.f;    ///< tangent of its angle above the horizon
+  float leftover = 0.f; ///< metres between its returns and that cone, root mean square
   bool known = false;   ///< false if its returns do not lie on one cone
 };
 
@@ -56,8 +57,8 @@ enum EdgeKind : std::uint8_t {
 /// the first beam that missed.
 enum class EdgePlace {
   kHit,        ///< on the last hit, which is always inside the object
-  kBoundary,   ///< half-way to the neighbouring return as seen from the scan's origin. Exact only if every
-               ///< laser shines from there; with lasers at different heights it can move the point the wrong way
+  kBoundary,   ///< half-way to the neighbouring return as seen from the scan's origin. Right only if the lasers
+               ///< sit there, as in a simulator. In a real lidar they do not, and it can move the point the wrong way
   kBeam,       ///< half-way to where the neighbouring beam passes, traced from its own laser
 };
 

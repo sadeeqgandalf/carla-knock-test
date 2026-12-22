@@ -279,6 +279,23 @@ int cmd_inject(const Args& args) {
   return 0;
 }
 
+/// Where every laser of the lidar sits and points, measured from one scan.
+int cmd_lasers(const Args& args) {
+  const KittiDrive drive = list_kitti_drive(args.str("drive"));
+  const std::size_t frame = args.count("frame", 0);
+  if (frame >= drive.size()) throw std::runtime_error("--frame is past the end of the drive");
+  const LidarScan scan = read_velodyne_bin(drive.scan_paths[frame]);
+  const std::vector<Laser> lasers = measure_lasers(scan, split_rings(scan));
+  std::ofstream out = open_csv(args.str("out"));
+  out << "laser,height_m,angle_deg,leftover_m,known\n" << std::setprecision(6);
+  for (std::size_t k = 0; k < lasers.size(); ++k) {
+    out << k << ',' << lasers[k].height << ',' << rad2deg(std::atan(static_cast<double>(lasers[k].slope))) << ',' << lasers[k].leftover << ','
+        << (lasers[k].known ? 1 : 0) << '\n';
+  }
+  std::cout << lasers.size() << " lasers -> " << args.str("out") << "\n";
+  return 0;
+}
+
 /// One window under the magnifying glass: what the monitor reads, and which frames back it.
 int cmd_votes(const Args& args) {
   Loaded data = load(args);
@@ -512,6 +529,8 @@ void usage() {
       "      Score along each of the six axes, or straight to one other calibration: how sharply each can be seen.\n\n"
       "  cdm votes   --drive DIR --first N --max-frames 25 --out FILE.csv [--knock rx,ry,rz] [--dots FILE.csv]\n"
       "      Look at one window: what the monitor reads, and how much each frame gains from the correction.\n\n"
+      "  cdm lasers  --drive DIR --out FILE.csv [--frame 0]\n"
+      "      Measure from one scan where every laser of the lidar sits and points.\n\n"
       "  cdm overlay --drive DIR --frame N --out FILE.png [--offset rx,ry,rz[,tx,ty,tz]]\n"
       "              [--points all|edges|plain]\n"
       "      Draw the lidar sweep on the camera image.\n\n"
@@ -548,6 +567,7 @@ int main(int argc, char** argv) {
     if (command == "monitor") return cmd_monitor(args);
     if (command == "inject") return cmd_inject(args);
     if (command == "votes") return cmd_votes(args);
+    if (command == "lasers") return cmd_lasers(args);
     if (command == "sweep") return cmd_sweep(args);
     if (command == "overlay") return cmd_overlay(args);
     usage();

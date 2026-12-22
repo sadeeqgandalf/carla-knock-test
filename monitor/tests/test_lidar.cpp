@@ -209,6 +209,7 @@ TEST(MeasureLasers, FindsHeightAndAngleFromTheReturnsAlone) {
   for (std::size_t k = 0; k < lasers.size(); ++k) {
     ASSERT_TRUE(lasers[k].known) << "laser " << k;
     EXPECT_NEAR(lasers[k].height, k < 32 ? 0.20f : 0.12f, 1e-3f) << "laser " << k;
+    EXPECT_LT(lasers[k].leftover, 1e-3f) << "laser " << k;
     EXPECT_NEAR(lasers[k].slope, std::tan(deg2rad(2.0 - 26.8 * static_cast<double>(k) / 63.0)), 1e-3) << "laser " << k;
   }
 }
