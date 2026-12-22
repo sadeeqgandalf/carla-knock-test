@@ -81,6 +81,8 @@ def frames(drive):
         return None
     end = tail.rfind(b"PK\x05\x06")
     size, start = struct.unpack("<II", tail[end + 12:end + 20])
+    if start == 0xFFFFFFFF:
+        return 10 ** 6  # an archive over 4 GB, where the index says "too large" instead: far more than 500 frames
     index, _ = get(url, Range=f"bytes={start}-{start + size - 1}")
     return index.count(b"/image_02/data/0")
 
