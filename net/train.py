@@ -23,6 +23,7 @@ import copy
 import json
 import math
 import queue
+import random
 import threading
 import time
 from pathlib import Path
@@ -42,6 +43,11 @@ def split(folder):
     checked = (HERE.parent / "knock/blind_drives_2.txt").read_text().split()
     everything = sorted(p.stem for p in Path(folder).glob("*_drive_*.json"))
     return [n for n in everything if n not in checked], [n for n in checked if n in everything]
+
+
+def fewer(names, count):
+    """So many of these roads, drawn at random. A smaller draw is always a part of a larger one, so what is added is only roads."""
+    return sorted(random.Random(7).sample(names, len(names))[:count])
 
 
 def feeder(roads, size, seed, ahead=6):
@@ -110,6 +116,8 @@ if __name__ == "__main__":
     a.add_argument("--roads", type=Path, required=True)
     a.add_argument("--out", type=Path, required=True)
     a.add_argument("--minutes", type=float, default=25)
+    a.add_argument("--steps", type=int, help="stop after so many steps instead of so many minutes. The same on every computer")
+    a.add_argument("--of", type=int, help="practise on only so many of the roads, to see what more roads are worth")
     a.add_argument("--batch", type=int, default=16)
     a.add_argument("--rate", type=float, default=2e-3)
     a.add_argument("--start", type=Path, help="go on from these weights instead of from random ones")
@@ -126,6 +134,7 @@ if __name__ == "__main__":
 
     torch.manual_seed(a.seed)
     practise, checked = split(a.roads)
+    practise = fewer(practise, a.of) if a.of else practise
     roads, exam = Roads(a.roads, practise), Roads(a.roads, checked)
     net = Net().cuda()
     if a.start:
@@ -136,19 +145,20 @@ if __name__ == "__main__":
     batches = feeder(roads, a.batch, seed=a.seed)
     vote_loss = bell_curve_loss if a.plain else patient_bell_curve_loss
 
-    log = {"weights": sum(p.numel() for p in net.parameters()), "minutes": a.minutes, "photos": len(roads), "plain": a.plain, "seed": a.seed, "turn": a.turn, "view": a.view, "strangers": a.strangers, "same": a.same, "last": a.last, "batch": a.batch, "start": a.start and a.start.parent.name, "steps": [], "started": time.time()}
+    log = {"weights": sum(p.numel() for p in net.parameters()), "minutes": a.minutes, "photos": len(roads), "roads": practise, "plain": a.plain, "seed": a.seed, "turn": a.turn, "view": a.view, "strangers": a.strangers, "same": a.same, "last": a.last, "batch": a.batch, "start": a.start and a.start.parent.name, "steps": [], "started": time.time()}
     start, step, running = time.time(), 0, []
     while True:
-        gone = (time.time() - start) / 60 / a.minutes            # 0 at the start, 1 at the end
+        minute = (time.time() - start) / 60
+        gone = step / a.steps if a.steps else minute / a.minutes  # 0 at the start, 1 at the end
         if step % a.every == 0 or gone >= 1:
             best = net if a.last else average
-            row = {"step": step, "seen": step * a.batch, "minute": gone * a.minutes, "loss": mean(running, 0), "place": mean(running, 1), **check(best, exam)}
+            row = {"step": step, "seen": step * a.batch, "minute": minute, "loss": mean(running, 0), "place": mean(running, 1), **check(best, exam)}
             for shown in ("blank", "wrong"):
                 lost = check(best, exam, 240, shown=shown)
                 row[shown], row[f"{shown}_says"] = lost["off"], lost["says"]
             row["practised"] = check(best, roads, 480)["off"]
             log["steps"].append(row)
-            log["done"] = gone >= 1
+            log["done"], log["minutes"] = gone >= 1, minute if a.steps else a.minutes
             (a.out / "log.part").write_text(json.dumps(log))
             (a.out / "log.part").rename(a.out / "log.json")
             torch.save(best.state_dict(), a.out / "net.pt")

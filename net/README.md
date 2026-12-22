@@ -103,6 +103,22 @@ I chose between the networks on these ten roads, so they can't be the final word
 The test is not finished yet.
 <!-- end blind -->
 
+## Would more roads help?
+
+Recording a road costs a driver half a day, so it pays to know before sending somebody out. The error on new roads has two parts (UDL 8.2, page 122). One is left even on roads it has practised on: 0.20°. The other comes from having seen too few roads, and its square should shrink with 1/roads.
+
+That rule makes a prediction, and it can be checked without driving anywhere: practise on fewer roads. I committed the middle column of this table before the first of those runs was started.
+
+<!-- begin worth -->
+| Practised on | the rule says | first random start | second random start |
+|---|---|---|---|
+| 7 roads | 0.52° |  |  |
+| 14 roads | 0.39° |  |  |
+| 27 roads |  | 0.30° | 0.33° |
+| 54 roads | 0.27° |  |  |
+| 108 roads | 0.24° |  |  |
+<!-- end worth -->
+
 ## Is "give or take 0.1°" true?
 
 A bell curve makes a promise: 68 of 100 true answers lie inside the give or take, and 95 inside twice as much. So I counted.
@@ -179,7 +195,7 @@ If mud covers the lens, the network says "not turned, give or take a lot". That 
 
 ## Do it again
 
-A laptop is enough. I used an RTX 3050 with 4 GB of memory, where the 40 minutes of the two runs were <!-- begin steps -->16,686 and 8,533<!-- end steps --> steps. The clock ends a run, not the number of steps, so a faster card gives more practice.
+A laptop is enough. I used an RTX 3050 with 4 GB of memory, where the 40 minutes of the two runs were <!-- begin steps -->16,686 and 8,533<!-- end steps --> steps. The clock ends a run, so a faster card gives more practice. With `--steps` instead of `--minutes` it is the same everywhere.
 
 ```bash
 pip install -r net/requirements.txt

@@ -817,6 +817,18 @@ def ablation():
     return {"steps": steps, **{k: [round(at(q), 3) for q in v] for k, v in logs.items()}}, table([f"How far off on new roads, after {steps:,} steps", "first random start", "second random start"], [[k, *(f"{at(q):.2f}°" for q in v)] for k, v in logs.items()])
 
 
+def worth():
+    """What are more roads worth? The rule of UDL 8.2 and 8.3.1, worked out from the two runs on all 27 roads before the others were started. Then the others."""
+    runs = {27: ("plain", "plain_2"), 14: ("roads_14", "roads_14_2"), 7: ("roads_7", "roads_7_2")}
+    logs = {n: [json.loads(f.read_text()) for f in (RESULTS / f"net/practice_{r}.json" for r in names) if f.exists()] for n, names in runs.items()}
+    at = {n: [min(o["steps"], key=lambda x: abs(x["step"] - 16000)) for o in q] for n, q in logs.items()}     # as many steps for each
+    new, known = (sum(x[k] for x in at[27]) / len(at[27]) for k in ("off", "practised"))
+    rule = {n: math.sqrt(known ** 2 + (new ** 2 - known ** 2) * 27 / n) for n in (7, 14, 27, 54, 108)}       # what is left on known roads stays, the rest shrinks with 1/roads
+    cell = lambda n, k: f"{at[n][k]['off']:.2f}°" if len(at.get(n, [])) > k else ""
+    out = {"new": round(new, 3), "known": round(known, 3), "rule": {n: round(v, 3) for n, v in rule.items()}, "runs": {n: [[round(x["off"], 3), round(x["practised"], 3)] for x in q] for n, q in at.items()}}
+    return out, table(["Practised on", "the rule says", "first random start", "second random start"], [[f"{n} roads", f"{v:.2f}°" if n != 27 else "", cell(n, 0), cell(n, 1)] for n, v in rule.items()])
+
+
 def reading(c):
     """How much of a turn up or down it read, in words. A minus sign means that it went the other way."""
     x = c["reads"]["up or down"]
@@ -922,7 +934,7 @@ def main():
             spent = net["time"]["int8"]
             facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
         fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "lean": leaning(rehearsed, last), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
-                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "ablation": ablation()[1], "clear": f"even {rehearsed['together']['stretch']} times as wide, the margin of a whole check was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
+                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "ablation": ablation()[1], "worth": worth()[1], "clear": f"even {rehearsed['together']['stretch']} times as wide, the margin of a whole check was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
     if last:
         text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x)]
     if rehearsed:

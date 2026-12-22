@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "net"))
 from loss import bell_curve_loss, patient_bell_curve_loss, place_loss, stranger_loss  # noqa: E402
 from model import Net, add_up  # noqa: E402
 from pairs import DEG, HIGH, LENS, WIDE, draw, example, random_knock, random_window, straight  # noqa: E402
+from train import fewer  # noqa: E402
 
 KITTI = torch.tensor([[360.0, 0.0, 305.0], [0.0, 360.0, 86.0], [0.0, 0.0, 1.0]])      # about the lens of KITTI's photos at half size
 
@@ -22,6 +23,12 @@ def listed(name):
 def test_no_road_of_a_test_is_practised_on():
     roads, exam, blind = listed("net/roads.txt"), listed("knock/blind_drives_2.txt"), listed("knock/blind_drives_3.txt")
     assert exam < roads and not blind & roads and len(roads - exam) == 27
+
+
+def test_a_smaller_draw_of_roads_is_part_of_a_larger_one():
+    """Otherwise the comparison of 7, 14 and 27 roads would compare different roads, not more of them."""
+    roads = sorted(listed("net/roads.txt") - listed("knock/blind_drives_2.txt"))
+    assert set(fewer(roads, 7)) < set(fewer(roads, 14)) < set(roads) and fewer(roads, 27) == roads
 
 
 def street(points, high=187, wide=621):
