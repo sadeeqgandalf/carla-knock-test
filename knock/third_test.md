@@ -16,3 +16,27 @@
 **How sure it is.** Every number comes with a 95% range, found by drawing whole drives at random, again and again. Not checks: neighbouring ones share most of their scenes, so they are not separate pieces of evidence.
 
 **Afterwards.** The raw results are committed before anyone reads them, and reported whatever they say. After that these drives count as seen.
+
+## Changed on 22 December, before the first run
+
+The plan above stands as it was committed. Since then two weak spots turned up, on roads seen before, and a second kind of monitor was built. No monitor has run on any of the 19 drives, and nobody has looked at their photos.
+
+1. **Versions.** Four take part:
+
+   | | |
+   |---|---|
+   | before | the first monitor |
+   | all six fixes | tag `frozen-2` |
+   | repaired rules | the same with `--look-further always --measure dots`, tag `frozen-3` |
+   | network | a neural network trained on the 27 drives of the first round, tag `frozen-3` |
+
+   `frozen-1` is left out. It lies between two of the others and would cost an hour of computing.
+2. **What the limit is held against.** The repaired rules and the network count a check as bad when the average dot is 5 pixels off or more, which is 0.4° in the middle of the photo. The two older versions keep counting degrees, as they were frozen. One degree of tilt moves the average dot by 6.5 pixels, one degree sideways by 16.
+3. **More errors.** Random directions had hidden that the six fixes can miss a camera turned straight sideways. So each window also gets exactly 2° to the left, right, up, down, and tilted.
+4. **Windows that share nothing.** The errors are added to windows that have no scene in common, so each one is a separate piece of evidence.
+5. **The range.** Every number gets the wider one of two ranges: drawing whole drives, as planned, and the exact range for that few separate tries. Drawing alone says "0 to 0" when no drive has a false alarm, and that would be too good to be true.
+6. **The alarm.** It goes on after two bad checks in a row, as before. That is the result. What three, four and six would have done is listed as well, for information only.
+
+**The two questions to answer.** Do the repaired rules raise fewer false alarms than the first monitor? And is the network better than the repaired rules: fewer false alarms, and more of the 0.5° errors noticed? Whichever way it comes out, it goes on the front page.
+
+**What it cannot show.** The car is on watch for 50 minutes at most. If a version raises no false alarm at all, its true rate can still be as high as 0.7 in ten minutes, or 4 in an hour. Showing one an hour takes about four hours without a false alarm.

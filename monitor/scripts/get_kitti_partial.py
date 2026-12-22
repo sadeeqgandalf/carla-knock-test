@@ -35,6 +35,20 @@ def fetch(url, lo, hi, tries=8):
     raise SystemExit(f"giving up on bytes {lo}-{hi} of {url}")
 
 
+def open_directory(url, sparse, size):
+    """The archive's directory is at its very end. Four megabytes hold it, except for the longest drives."""
+    for megabytes in (4, 16, 64):
+        tail = min(size, megabytes * 1024 * 1024)
+        with open(sparse, "wb") as f:
+            f.truncate(size)
+            f.seek(size - tail); f.write(fetch(url, size - tail, size - 1))
+        try:
+            return zipfile.ZipFile(sparse)
+        except zipfile.BadZipFile:
+            pass
+    raise SystemExit(f"no directory at the end of {url}")
+
+
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
@@ -57,11 +71,7 @@ def main():
         with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=60) as r:
             size = int(r.headers["Content-Length"])
         sparse = os.path.join(dest, ".zips", drive + "_sync.partial.zip")
-        with open(sparse, "wb") as f:
-            f.truncate(size)
-            tail = min(size, 4 * 1024 * 1024)
-            f.seek(size - tail); f.write(fetch(url, size - tail, size - 1))
-        z = zipfile.ZipFile(sparse)
+        z = open_directory(url, sparse, size)
         infos = sorted(z.infolist(), key=lambda i: i.header_offset)
         # byte span of each wanted member: from its header to the next member's header
         spans = []
