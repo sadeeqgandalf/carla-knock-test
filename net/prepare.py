@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Step 1. Get the photos and the lidar dots ready, once, so that training never waits for the disk.
+
+    python net/prepare.py --data ~/datasets --out ~/datasets/knock_net
+
+Per drive: every photo at half size in grey, every dot in front of the car as the left camera sees it (in metres),
+and how fast the car was going. A photo is taken in one instant, but the lidar needs a tenth of a second for its
+round, so each dot is first moved to where it was when the photo was taken (the first cause in the README).
+
+Only roads the project has already seen. The drives of blind_drives_3.txt stay shut: D2L 4.6.2, test set reuse.
+"""
+import argparse
+import json
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+MOST_DOTS = 24000   # per scan; a random choice if there are more
+UNIT = 0.0025       # dots are stored in steps of 2.5 mm
+
+
+def numbers(path):
+    lines = (line.split(":", 1) for line in open(path) if ":" in line)
+    return {k: np.array(v.split(), float) for k, v in lines if k not in ("calib_time", "corner_dist")}
+
+
+def calibration(day):
+    """KITTI's own: the lens K of the left colour camera, and the turn R and shift t from the lidar to it."""
+    cam, velo = numbers(day / "calib_cam_to_cam.txt"), numbers(day / "calib_velo_to_cam.txt")
+    level, P = cam["R_rect_00"].reshape(3, 3), cam["P_rect_02"].reshape(3, 4)
+    K = P[:, :3]
+    return K, level @ velo["R"].reshape(3, 3), level @ velo["T"] + np.linalg.solve(K, P[:, 3])
+
+
+def at_photo_time(dots, motion):
+    """The lidar turns clockwise in 0.1 s and looks straight ahead when the photo is taken. Same as correct_sweep() in C++."""
+    t = -np.arctan2(dots[:, 1], dots[:, 0]) * 0.1 / (2 * np.pi)
+    c, s = np.cos(motion[19] * t), np.sin(motion[19] * t)
+    x, y, z = dots[:, 0], dots[:, 1], dots[:, 2]
+    return np.stack([c * x - s * y, s * x + c * y, z], 1) + motion[8:11] * t[:, None]
+
+
+def prepare(job):
+    drive, out = job
+    name = drive.name.removesuffix("_sync")
+    if (out / f"{name}.json").exists():
+        return name, 0
+    K, R, t = calibration(drive.parent)
+    scans = sorted((drive / "velodyne_points/data").glob("*.bin"))
+    frames = [s.stem for s in scans if (drive / f"image_02/data/{s.stem}.png").exists()]
+    wide, high = Image.open(drive / f"image_02/data/{frames[0]}.png").size
+    size = (wide // 2, high // 2)
+    photos = np.lib.format.open_memmap(out / f"{name}.photos.part.npy", "w+", np.uint8, (len(frames), size[1], size[0]))
+    dots = np.lib.format.open_memmap(out / f"{name}.dots.part.npy", "w+", np.int16, (len(frames), MOST_DOTS, 4))
+    count, speed, rng = [], [], np.random.default_rng(0)
+    for i, frame in enumerate(frames):
+        photos[i] = np.asarray(Image.open(drive / f"image_02/data/{frame}.png").convert("L").resize(size, Image.BOX))
+        scan = np.fromfile(drive / f"velodyne_points/data/{frame}.bin", np.float32).reshape(-1, 4).astype(np.float64)
+        motion = np.loadtxt(drive / f"oxts/data/{frame}.txt")
+        far = np.linalg.norm(scan[:, :3], axis=1)
+        scan = scan[(scan[:, 0] > 1) & (far > 2.5) & (far < 80)]
+        p = at_photo_time(scan[:, :3], motion) @ R.T + t
+        # what the camera sees, and some 7 degrees around it, because the dots will be turned later
+        near_view = (p[:, 2] > 1.5) & (np.abs(p[:, 0]) < p[:, 2] * 1.1) & (np.abs(p[:, 1]) < p[:, 2] * 0.45)
+        p, shine = p[near_view], scan[near_view, 3]
+        if len(p) > MOST_DOTS:
+            keep = np.sort(rng.choice(len(p), MOST_DOTS, replace=False))
+            p, shine = p[keep], shine[keep]
+        dots[i, :len(p), :3] = np.round(p / UNIT)
+        dots[i, :len(p), 3] = np.round(shine * 255)
+        count.append(len(p))
+        speed.append(float(np.linalg.norm(motion[8:11])))
+    del photos, dots
+    for kind in ("photos", "dots"):
+        (out / f"{name}.{kind}.part.npy").rename(out / f"{name}.{kind}.npy")
+    small = K.copy()
+    small[0] *= size[0] / wide
+    small[1] *= size[1] / high
+    small[:2, 2] -= 0.25   # pixel centres: 0 in the big photo is -0.25 in the small one
+    (out / f"{name}.json").write_text(json.dumps({"name": name, "frames": frames, "K": small.tolist(), "count": count, "speed": speed}))
+    return name, len(frames)
+
+
+if __name__ == "__main__":
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("--data", type=Path, required=True)
+    a.add_argument("--out", type=Path, required=True)
+    a.add_argument("--jobs", type=int, default=5)
+    a = a.parse_args()
+    a.out.mkdir(parents=True, exist_ok=True)
+    unseen = set((Path(__file__).parent.parent / "knock/blind_drives_3.txt").read_text().split())
+    drives = [d for part in ("kitti_raw", "kitti_fresh", "kitti_fresh2") for d in sorted((a.data / part).glob("*/*_sync"))
+              if not d.name.endswith("0048_sync")]   # 22 photos: too short for a single check
+    assert not unseen & {d.name.removesuffix("_sync") for d in drives}
+    with ProcessPoolExecutor(a.jobs) as pool:
+        for name, n in pool.map(prepare, [(d, a.out) for d in drives]):
+            print(name, n, flush=True)
