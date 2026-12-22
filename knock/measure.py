@@ -16,6 +16,9 @@ That was the first blind test. It showed two more causes, which the simulator ha
     knock/measure.py large   --data ~/datasets --out results/large                 knocks of 2 to 10 degrees: is anything too large to notice?
     knock/measure.py final   --data ~/datasets/carla_knock --out results/carla     final settings on real knocks, night and rain in the simulator
     knock/measure.py kitti   --data ~/datasets/kitti_fresh2 --out results/blind2 --drives $(cat knock/blind_drives_2.txt) --final
+    knock/measure.py why     --data ~/datasets/kitti_fresh2 --out results/why --drives 2011_09_26_drive_0070 2011_09_26_drive_0093
+
+The last one came after the second blind test, to see whether the half-way step causes the false alarms that are left.
 
 "New settings" are the contents of knock/new_settings.txt. Runs that already have a CSV are skipped, so this can be
 stopped and started again. --jobs runs several at once; set CDM_THREADS to share the processor between them.
@@ -156,6 +159,14 @@ def final(data, out, towns):
             run("monitor", "--drive", data / town / f"{photos}--060kmh_sync", *settings("final"), "--stride", 1, "--min-travel", 0, out=out / f"photos/final_{town}_{photos}.csv")
 
 
+def why(data, out, drives):
+    """After the second blind test, to explain its false alarms and nothing else: the same without the half-way step."""
+    options = settings("final")
+    options[options.index("--place") + 1] = "hit"
+    for drive in drives:
+        run("monitor", *kitti_drive(data, drive), *options, out=out / f"hit_{drive}.csv")
+
+
 def kitti(data, out, drives, final):
     """The first monitor's settings and the new ones on the same drives, run exactly as a user would run them."""
     out.mkdir(parents=True, exist_ok=True)
@@ -177,7 +188,7 @@ def kitti(data, out, drives, final):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["studied", "causes", "dev", "fixed", "kitti", "surroundings", "lasers", "large", "final"])
+    ap.add_argument("what", choices=["studied", "causes", "dev", "fixed", "kitti", "surroundings", "lasers", "large", "final", "why"])
     ap.add_argument("--data", type=lambda s: Path(s).expanduser(), required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--towns", nargs="*", default=TOWNS)
@@ -189,6 +200,8 @@ if __name__ == "__main__":
         {"causes": causes, "fixed": fixed, "final": final}[a.what](a.data, a.out, a.towns)
     elif a.what == "kitti":
         kitti(a.data, a.out, a.drives, a.final)
+    elif a.what == "why":
+        why(a.data, a.out, a.drives)
     else:
         {"studied": studied, "dev": dev, "surroundings": surroundings, "lasers": lasers, "large": large}[a.what](a.data, a.out)
     with ThreadPoolExecutor(a.jobs) as pool:
