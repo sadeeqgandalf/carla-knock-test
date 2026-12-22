@@ -77,7 +77,8 @@ class Args {
 /// Lidar edge switches shared by every command, for ablations:
 ///   --edges both|ring|cross   which neighbour pairs to use
 ///   --smooth RATIO            smoothness ratio, 0 turns the test off
-///   --place hit|boundary      leave the edge point on the last hit, or put it between the two beams
+///   --place hit|boundary|beam leave the edge point on the last hit, or put it between the two beams: seen
+///                             from the lidar's origin, or traced from each laser's own place
 LidarEdgeParams lidar_params(const Args& args) {
   LidarEdgeParams params;
   const std::string which = args.str("edges", "both");
@@ -89,8 +90,8 @@ LidarEdgeParams lidar_params(const Args& args) {
   params.max_jump_m = static_cast<float>(args.number("max-jump", params.max_jump_m));
   params.weight_exponent = static_cast<float>(args.number("exponent", params.weight_exponent));
   const std::string place = args.str("place", "hit");
-  if (place != "boundary" && place != "hit") throw std::runtime_error("--place takes boundary or hit");
-  params.place_on_boundary = place == "boundary";
+  if (place != "hit" && place != "boundary" && place != "beam") throw std::runtime_error("--place takes hit, boundary or beam");
+  params.place = place == "beam" ? EdgePlace::kBeam : place == "boundary" ? EdgePlace::kBoundary : EdgePlace::kHit;
   return params;
 }
 
@@ -225,9 +226,9 @@ int cmd_sweep(const Args& args) {
       const Alignment a = alignment(span, data.calib.camera, apply_offset(data.calib.T_cam0_velo, offset), map);
       out << windows << ',' << data.frame_numbers[start] << ',' << name << ',' << delta << ',' << a.score << ',' << a.points_in_view << '\n';
     };
-    if (args.has("along")) {   // straight to one other calibration and a little past it
+    if (args.has("along")) {   // a straight line through one other calibration, from a tenth before the start to a tenth past it
       const Vec6 there = args.offset("along");
-      for (int step = 0; step <= 44; ++step) score("along", 0.025 * step, 0.025 * step * there);
+      for (int step = -20; step <= 220; ++step) score("along", 0.005 * step, 0.005 * step * there);
       continue;
     }
     for (int axis = 0; axis < 6; ++axis) {
@@ -292,6 +293,15 @@ int cmd_votes(const Args& args) {
   std::ofstream out = open_csv(args.str("out"));
   out << "frame,gain\n" << std::setprecision(6);
   for (std::size_t i = 0; i < gains.size(); ++i) out << data.frame_numbers[i] << ',' << gains[i] << '\n';
+  if (args.has("dots")) {   // the middle frame's outline points in the lidar's own frame, exactly as the score uses them
+    std::ofstream dots = open_csv(args.str("dots"));
+    dots << "x,y,z,weight,kind\n" << std::setprecision(6);
+    const LidarEdges& edges = data.frames[data.frames.size() / 2].lidar;
+    for (Eigen::Index i = 0; i < edges.size(); ++i) {
+      dots << edges.points(0, i) << ',' << edges.points(1, i) << ',' << edges.points(2, i) << ',' << edges.weights(i) << ','
+           << static_cast<int>(edges.kinds[static_cast<std::size_t>(i)]) << '\n';
+    }
+  }
   const Agreement vote = agreement(data.frames, data.calib.camera, current, candidate);
   std::cout << "reads " << rotation_deg(best.offset) << " deg (pitch " << rad2deg(best.offset(0)) << ", yaw "
             << rad2deg(best.offset(1)) << ", roll " << rad2deg(best.offset(2)) << "); " << 100.0 * vote.share_better
@@ -500,7 +510,7 @@ void usage() {
       "      Add known rotation errors to the reference calibration; record what is estimated.\n\n"
       "  cdm sweep   --drive DIR --out FILE.csv [--rot -2,-1,0,1,2] [--trans -0.2,0,0.2] [--along rx,ry,rz]\n"
       "      Score along each of the six axes, or straight to one other calibration: how sharply each can be seen.\n\n"
-      "  cdm votes   --drive DIR --first N --max-frames 25 --out FILE.csv [--knock rx,ry,rz]\n"
+      "  cdm votes   --drive DIR --first N --max-frames 25 --out FILE.csv [--knock rx,ry,rz] [--dots FILE.csv]\n"
       "      Look at one window: what the monitor reads, and how much each frame gains from the correction.\n\n"
       "  cdm overlay --drive DIR --frame N --out FILE.png [--offset rx,ry,rz[,tx,ty,tz]]\n"
       "              [--points all|edges|plain]\n"
@@ -509,7 +519,7 @@ void usage() {
       "  --window 25 --stride 3 --hop 5      frames per window, frame subsampling, frames between windows\n"
       "  --edges both|ring|cross             lidar neighbour pairs used to find depth edges\n"
       "  --smooth 3                          smoothness ratio; 0 keeps every range step\n"
-      "  --place hit|boundary                edge point on the last hit, or between the two beams\n"
+      "  --place hit|boundary|beam           edge point on the last hit, or between the two beams (beam: traced from each laser)\n"
       "  --image-edges directional|plain     one camera edge map per direction, or a single one\n"
       "  --gamma 0.8                         reach of the camera edge map; 0.98 is the paper's value\n"
       "  --wide-gamma 0                      above 0: also build a wide map and use the two-step search\n"

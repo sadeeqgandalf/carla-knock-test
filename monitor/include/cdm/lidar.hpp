@@ -27,10 +27,38 @@ LidarScan read_velodyne_bin(const std::string& path);
 /// jump from +180 to -180 degrees at the back is the middle of a ring, not its end.
 std::vector<int> split_rings(const LidarScan& scan);
 
+/// Where one laser sits and where it points. While the head turns, its beam sweeps out a cone, so all of
+/// its returns satisfy z = height + slope * (horizontal distance).
+struct Laser {
+  float height = 0.f;   ///< metres above the scan's origin
+  float slope = 0.f;    ///< tangent of its angle above the horizon
+  bool known = false;   ///< false if its returns do not lie on one cone
+};
+
+/// Measure every laser from its own returns, given the ring of each point.
+///
+/// A real lidar does not shine from a single point. In the HDL-64E that KITTI used, the upper 32 lasers sit
+/// 20 cm above the origin and the lower 32 sit 12 cm above it. Seen from the origin, one laser therefore seems
+/// to point at a different angle for every distance: 0.6 degrees between something at 9 metres and the road
+/// 17 metres away, which is twice the gap between two rings.
+///
+/// A laser that sees only level ground has all its returns at one distance, where any height fits. It takes
+/// the height of the nearest laser that could be measured, or zero if there is none.
+std::vector<Laser> measure_lasers(const LidarScan& scan, const std::vector<int>& ring);
+
 /// Which pair of neighbours produced an edge point.
 enum EdgeKind : std::uint8_t {
   kAlongRing = 1,     ///< step between neighbours on the same laser ring: a vertical outline in the image
   kAcrossRings = 2,   ///< step between neighbouring lasers: a horizontal outline in the image
+};
+
+/// Where to put an edge point. An object's true outline lies somewhere between the last beam that hit it and
+/// the first beam that missed.
+enum class EdgePlace {
+  kHit,        ///< on the last hit, which is always inside the object
+  kBoundary,   ///< half-way to the neighbouring return as seen from the scan's origin. Exact only if every
+               ///< laser shines from there; with lasers at different heights it can move the point the wrong way
+  kBeam,       ///< half-way to where the neighbouring beam passes, traced from its own laser
 };
 
 struct LidarEdgeParams {
@@ -45,19 +73,14 @@ struct LidarEdgeParams {
   /// Zero turns the test off and keeps every step, as in Levinson and Thrun.
   float smoothness_ratio = 3.0f;
 
-  /// An object's true outline lies somewhere between the last beam that hit it
-  /// and the first beam that missed. With this on, the edge point is moved to
-  /// the direction halfway between those two beams, keeping its range, instead
-  /// of being left on the last hit. It removes a bias on the ray-traced scene
-  /// but made real KITTI windows slightly less accurate, so it is off by default.
-  bool place_on_boundary = false;
+  EdgePlace place = EdgePlace::kHit;
 
   bool along_ring = true;     ///< look for steps between azimuth neighbours
   bool across_rings = true;   ///< look for steps between neighbouring lasers
 
   float max_neighbour_gap_deg = 0.45f;   ///< along a ring: neighbours further apart in azimuth are ignored
   float max_column_offset_deg = 0.20f;   ///< across rings: largest azimuth mismatch between the two points
-  float max_ring_gap_deg = 1.2f;         ///< across rings: largest elevation difference between the two points
+  float max_ring_gap_deg = 1.2f;         ///< across rings: largest elevation difference between the two points, or lasers with kBeam
   float min_range_m = 2.5f;              ///< drops returns from the vehicle itself
   float max_range_m = 80.0f;
 };

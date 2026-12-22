@@ -49,6 +49,52 @@ std::vector<int> split_rings(const LidarScan& scan) {
   return ring;
 }
 
+std::vector<Laser> measure_lasers(const LidarScan& scan, const std::vector<int>& ring) {
+  // Straight-line fit of z against horizontal distance, one line per laser.
+  struct Sums {
+    double n = 0, d = 0, z = 0, dd = 0, dz = 0, zz = 0;
+  };
+  std::vector<Sums> sums(ring.empty() ? 0 : static_cast<std::size_t>(ring.back()) + 1);
+  for (std::size_t i = 0; i < scan.points.size(); ++i) {
+    const double z = static_cast<double>(scan.points[i].z());
+    const double d = std::hypot(static_cast<double>(scan.points[i].x()), static_cast<double>(scan.points[i].y()));
+    if (d < 1.0) continue;   // a missing return is sometimes stored as the origin itself
+    Sums& s = sums[static_cast<std::size_t>(ring[i])];
+    s.n += 1, s.d += d, s.z += z, s.dd += d * d, s.dz += d * z, s.zz += z * z;
+  }
+  constexpr double kMinReturns = 20;
+  constexpr double kMinSpreadM = 0.1;    // of the distances, or the height is anybody's guess
+  constexpr double kMaxLeftoverM = 0.02; // real scans fit to within half a centimetre
+  std::vector<Laser> lasers(sums.size());
+  std::vector<bool> measured(sums.size(), false);
+  for (std::size_t k = 0; k < sums.size(); ++k) {
+    const Sums& s = sums[k];
+    if (s.n < kMinReturns) continue;
+    const double var_d = s.dd / s.n - (s.d / s.n) * (s.d / s.n);
+    if (var_d < kMinSpreadM * kMinSpreadM) continue;
+    const double cov = s.dz / s.n - (s.d / s.n) * (s.z / s.n);
+    const double var_z = s.zz / s.n - (s.z / s.n) * (s.z / s.n);
+    const double slope = cov / var_d;
+    lasers[k].slope = static_cast<float>(slope);
+    lasers[k].height = static_cast<float>((s.z - slope * s.d) / s.n);
+    lasers[k].known = std::sqrt(std::max(0.0, var_z - slope * cov)) < kMaxLeftoverM;
+    measured[k] = lasers[k].known;
+  }
+  for (std::size_t k = 0; k < sums.size(); ++k) {
+    const Sums& s = sums[k];
+    if (s.n < kMinReturns || s.dd / s.n - (s.d / s.n) * (s.d / s.n) >= kMinSpreadM * kMinSpreadM) continue;
+    for (std::size_t away = 1; away < sums.size(); ++away) {
+      if (k >= away && measured[k - away]) lasers[k].height = lasers[k - away].height;
+      else if (k + away < sums.size() && measured[k + away]) lasers[k].height = lasers[k + away].height;
+      else continue;
+      break;
+    }
+    lasers[k].slope = static_cast<float>((s.z / s.n - static_cast<double>(lasers[k].height)) / (s.d / s.n));
+    lasers[k].known = true;
+  }
+  return lasers;
+}
+
 LidarEdges depth_discontinuities(const LidarScan& scan, const LidarEdgeParams& params) {
   const std::size_t n = scan.points.size();
   constexpr int kNone = -1;
@@ -64,6 +110,9 @@ LidarEdges depth_discontinuities(const LidarScan& scan, const LidarEdgeParams& p
   }
   const std::vector<int> ring = split_rings(scan);
   const int rings = n > 0 ? ring.back() + 1 : 0;
+  const bool trace = params.place == EdgePlace::kBeam;
+  const std::vector<Laser> lasers = trace ? measure_lasers(scan, ring) : std::vector<Laser>{};
+  auto laser_of = [&](std::size_t i) -> const Laser& { return lasers[static_cast<std::size_t>(ring[i])]; };
 
   auto column_of = [&](std::size_t i) {
     const int c = static_cast<int>((azimuth[i] + kPiF) / kColumnWidth);
@@ -114,7 +163,14 @@ LidarEdges depth_discontinuities(const LidarScan& scan, const LidarEdgeParams& p
       }
     }
     if (best == kNone) return kNone;
-    if (std::abs(elevation[static_cast<std::size_t>(best)] - elevation[i]) > max_ring_gap) return kNone;
+    const std::size_t j = static_cast<std::size_t>(best);
+    if (trace) {
+      const Laser& mine = laser_of(i);
+      const Laser& other = laser_of(j);
+      if (!mine.known || !other.known || std::abs(std::atan(other.slope) - std::atan(mine.slope)) > max_ring_gap) return kNone;
+    } else if (std::abs(elevation[j] - elevation[i]) > max_ring_gap) {
+      return kNone;
+    }
     return best;
   };
 
@@ -149,6 +205,20 @@ LidarEdges depth_discontinuities(const LidarScan& scan, const LidarEdgeParams& p
 
   auto direction_of = [&](std::size_t i) -> Eigen::Vector3f { return scan.points[i] / range[i]; };
 
+  // Half-way to where the neighbouring beams pass, at the distance of point i: sideways for a neighbour on
+  // the same ring, up or down for one on the next laser.
+  auto between_beams = [&](std::size_t i, int beside, int above_or_below) -> Eigen::Vector3f {
+    const float flat = std::hypot(scan.points[i].x(), scan.points[i].y());
+    float turn = 0.f;
+    float z = scan.points[i].z();
+    if (beside != kNone) turn = 0.5f * std::remainder(azimuth[static_cast<std::size_t>(beside)] - azimuth[i], 2.f * kPiF);
+    if (above_or_below != kNone) {
+      const Laser& other = laser_of(static_cast<std::size_t>(above_or_below));
+      z = 0.5f * (z + other.height + other.slope * flat);
+    }
+    return {flat * std::cos(azimuth[i] + turn), flat * std::sin(azimuth[i] + turn), z};
+  };
+
   std::vector<Eigen::Vector3f> kept;
   std::vector<float> weight;
   std::vector<std::uint8_t> kinds;
@@ -158,8 +228,11 @@ LidarEdges depth_discontinuities(const LidarScan& scan, const LidarEdgeParams& p
     std::uint8_t kind = 0;
     Eigen::Vector3f direction = direction_of(i);
     Eigen::Vector3f shift = Eigen::Vector3f::Zero();
+    int beside = kNone;
+    int above_or_below = kNone;
     auto absorb = [&](const Step& step, EdgeKind flag) {
       if (step.jump <= 0.f) return;
+      (flag == kAlongRing ? beside : above_or_below) = step.toward;
       kind |= flag;
       jump = std::max(jump, step.jump);
       if (step.toward != kNone) shift += 0.5f * (direction_of(static_cast<std::size_t>(step.toward)) - direction);
@@ -168,8 +241,8 @@ LidarEdges depth_discontinuities(const LidarScan& scan, const LidarEdgeParams& p
     if (params.across_rings) absorb(step_between(i, laser_neighbour(i, -1), laser_neighbour(i, +1)), kAcrossRings);
     if (kind == 0) continue;
 
-    if (params.place_on_boundary) direction = (direction + shift).normalized();
-    kept.push_back(range[i] * direction);
+    if (params.place == EdgePlace::kBoundary) direction = (direction + shift).normalized();
+    kept.push_back(trace ? between_beams(i, beside, above_or_below) : range[i] * direction);
     weight.push_back(std::pow(std::min(jump, params.max_jump_m), params.weight_exponent));
     kinds.push_back(kind);
   }

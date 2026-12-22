@@ -145,7 +145,7 @@ TEST(DepthEdges, PlacingOnTheBoundaryMovesSidePointsOutward) {
   LidarEdgeParams on_hit;
   on_hit.across_rings = false;
   LidarEdgeParams on_boundary = on_hit;
-  on_boundary.place_on_boundary = true;
+  on_boundary.place = EdgePlace::kBoundary;
   auto mean_half_width = [](const LidarEdges& e) {
     return e.points.row(1).cwiseAbs().mean();
   };
@@ -156,6 +156,104 @@ TEST(DepthEdges, PlacingOnTheBoundaryMovesSidePointsOutward) {
   EXPECT_NEAR(boundary - hit, 0.0126f, 0.004f);
   EXPECT_LT(hit, 1.0f);
   EXPECT_NEAR(boundary, 1.0f, 0.014f);
+}
+
+namespace {
+
+/// The board scene swept by lasers that sit above the scan's origin, like those of KITTI's lidar: the upper
+/// half higher than the lower half, on ground that is not quite level. The returns are stored as they are in
+/// a real scan, seen from the origin.
+LidarScan sweep_from_two_heights(double upper, double lower, double board_x, double wall_x, double board_top) {
+  LidarScan scan;
+  for (int ring = 0; ring < 64; ++ring) {
+    const double height = ring < 32 ? upper : lower;
+    const double slope = std::tan(deg2rad(2.0 - 26.8 * ring / 63.0));
+    auto shoot = [&](double azimuth_deg) {
+      const double c = std::cos(deg2rad(azimuth_deg)), s = std::sin(deg2rad(azimuth_deg));
+      double flat = slope < 0.0 ? (-1.7 + 0.1 * std::sin(deg2rad(5.0 * azimuth_deg)) - height) / slope : 1e9;   // the ground
+      const auto hits = [&](double x, double top, double half_width) {
+        const double d = x / c;
+        return d < flat && height + slope * d <= top && std::abs(d * s) <= half_width ? d : flat;
+      };
+      flat = hits(wall_x, 1e9, 1e9);
+      flat = hits(board_x, board_top, 1.0);
+      if (flat < 60.0) scan.points.emplace_back(Vec3(flat * c, flat * s, height + slope * flat).cast<float>());
+    };
+    for (int k = 0; k <= 333; ++k) shoot(0.09 + 0.18 * k);
+    for (int k = 333; k >= 0; --k) shoot(-0.09 - 0.18 * k);
+  }
+  return scan;
+}
+
+/// Average height of the points along the board's top edge, away from its corners.
+float mean_top(const LidarScan& scan, EdgePlace place) {
+  LidarEdgeParams params;
+  params.along_ring = false;
+  params.place = place;
+  const LidarEdges edges = depth_discontinuities(scan, params);
+  float sum = 0.f;
+  int count = 0;
+  for (Eigen::Index i = 0; i < edges.size(); ++i) {
+    if (std::abs(edges.points(1, i)) < 0.9f && edges.points(2, i) > -1.f) sum += edges.points(2, i), ++count;
+  }
+  EXPECT_GT(count, 20) << "the top of the board should be outlined";
+  return sum / static_cast<float>(count);
+}
+
+}  // namespace
+
+TEST(MeasureLasers, FindsHeightAndAngleFromTheReturnsAlone) {
+  const LidarScan scan = sweep_from_two_heights(0.20, 0.12, 6.0, 20.0, -0.5);
+  const std::vector<Laser> lasers = measure_lasers(scan, split_rings(scan));
+  ASSERT_EQ(lasers.size(), 64u);
+  for (std::size_t k = 0; k < lasers.size(); ++k) {
+    ASSERT_TRUE(lasers[k].known) << "laser " << k;
+    EXPECT_NEAR(lasers[k].height, k < 32 ? 0.20f : 0.12f, 1e-3f) << "laser " << k;
+    EXPECT_NEAR(lasers[k].slope, std::tan(deg2rad(2.0 - 26.8 * static_cast<double>(k) / 63.0)), 1e-3) << "laser " << k;
+  }
+}
+
+TEST(MeasureLasers, OnLevelGroundALaserBorrowsTheHeightOfItsNeighbour) {
+  // Lasers that see the board or the wall as well as the ground can be measured. The others only see a circle on the ground.
+  const LidarScan scan = sweep(board_scene(8.0, 20.0));
+  const std::vector<int> ring = split_rings(scan);
+  const std::vector<Laser> lasers = measure_lasers(scan, ring);
+  for (std::size_t i = 0; i < scan.points.size(); ++i) {
+    const Laser& laser = lasers[static_cast<std::size_t>(ring[i])];
+    ASSERT_TRUE(laser.known);
+    EXPECT_NEAR(laser.height, 0.f, 1e-3f);
+    EXPECT_NEAR(laser.height + laser.slope * std::hypot(scan.points[i].x(), scan.points[i].y()), scan.points[i].z(), 2e-3f);
+  }
+}
+
+TEST(MeasureLasers, AdmitsWhenReturnsDoNotFitOneLaser) {
+  const LidarScan scan = sweep_from_two_heights(0.20, 0.12, 6.0, 20.0, -0.5);
+  std::vector<int> ring = split_rings(scan);
+  for (int& r : ring) r /= 4;   // four lasers taken for one
+  const std::vector<Laser> lasers = measure_lasers(scan, ring);
+  EXPECT_TRUE(std::none_of(lasers.begin(), lasers.end(), [](const Laser& l) { return l.known; }));
+  EXPECT_TRUE(measure_lasers(LidarScan{}, {}).empty());
+}
+
+TEST(DepthEdges, TracingTheBeamFindsTheEdgeWhereverTheLasersSit) {
+  // Averaged over boards of several heights the outline should be right. On the last hit it is too low by
+  // half the gap between two rings, 2.2 cm at 6 m.
+  auto mean_error = [](double upper, double lower, EdgePlace place) {
+    float sum = 0.f;
+    for (int i = 0; i < 20; ++i) {
+      const double top = -0.6 + 0.01 * i;
+      sum += mean_top(sweep_from_two_heights(upper, lower, 6.0, 20.0, top), place) - static_cast<float>(top);
+    }
+    return sum / 20.f;
+  };
+  // Every laser at the origin, as in a simulator: both ways of going half-way work.
+  EXPECT_NEAR(mean_error(0.0, 0.0, EdgePlace::kHit), -0.022f, 0.006f);
+  EXPECT_NEAR(mean_error(0.0, 0.0, EdgePlace::kBoundary), 0.f, 0.006f);
+  EXPECT_NEAR(mean_error(0.0, 0.0, EdgePlace::kBeam), 0.f, 0.006f);
+  // Lasers 20 and 12 cm up, as in KITTI's lidar: going half-way as seen from the origin makes it worse than not moving.
+  EXPECT_NEAR(mean_error(0.20, 0.12, EdgePlace::kHit), -0.022f, 0.006f);
+  EXPECT_LT(mean_error(0.20, 0.12, EdgePlace::kBoundary), -0.04f);
+  EXPECT_NEAR(mean_error(0.20, 0.12, EdgePlace::kBeam), 0.f, 0.006f);
 }
 
 TEST(DepthEdges, PointsOutsideTheRangeLimitsAreDropped) {
