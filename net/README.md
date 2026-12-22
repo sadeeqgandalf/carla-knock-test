@@ -150,18 +150,32 @@ The line isn't fitted. It's calculated from the loss and from the turns that the
 
 ## Would more roads help?
 
-Recording a road costs a driver half a day, so it pays to know before sending somebody out. The error on new roads has two parts (UDL 8.2, page 122). One is left even on roads it has practised on: 0.20°. The other comes from having seen too few roads, and its square should shrink with 1/roads.
+Recording a road costs a driver half a day, so it pays to know before sending somebody out. I reasoned like this: the error on new roads has two parts. One is left even on roads it has practised on, and that's 0.20°. The other comes from having seen too few roads, and its square should shrink with 1/roads.
 
 That rule makes a prediction, and it can be checked without driving anywhere: practise on fewer roads. I committed the middle column of this table before the first of those runs was started.
 
 <!-- begin worth -->
 | Practised on | the rule says | first random start | second random start |
 |---|---|---|---|
-| 7 roads | 0.52° |  |  |
-| 14 roads | 0.39° |  |  |
+| 7 roads | 0.52° | 0.33° | 0.34° |
+| 14 roads | 0.39° | 0.32° | 0.30° |
 | 27 roads |  | 0.30° | 0.33° |
 | 54 roads | 0.27° |  |  |
 | 108 roads | 0.24° |  |  |
+
+**The rule was wrong.** For 14 roads it said 0.39°, and the two runs came out at 0.32° and 0.30°. For 7 roads it said 0.52°, and it was 0.33° and 0.34°.
+
+**Where I went wrong.** I had taken the error on known roads for the part that more roads can't remove. But a network learns its practice roads by heart, so that number is far too good. There are three sources of error (UDL 8.2, page 122), and I should have asked each of them:
+
+- **Variance:** does it change from one training to the next? Hardly. Two networks with different random starts share 91% of their squared error in the tilt, and 85% sideways. So averaging several of them wouldn't help much either (UDL 9.3.2, page 146).
+- **Noise:** is my label wrong? For the tilt, no. With nothing wrong, the networks read some roads as tilted from beginning to end, by up to 0.5°, and they agree with each other. The rules, which work in a completely different way, never read more than 0.08° on those roads.
+- **Bias:** what every network gets wrong that is made and trained like this one. That's what is left.
+
+![Left: two networks miss the tilt of the same photos in the same way. Right: more practice roads help on the roads where the network does badly, and not on the others](../docs/blame.svg)
+
+**More roads still help where it does badly.** The networks from 7 and from 14 roads have never seen 13 of the other practice roads either, so those became a second exam. There, twice the roads brought 0.46° down to 0.35°. Where the network already is at about 0.25°, more roads change nothing. Four of my ten check roads are like that, but only two of the other 13.
+
+So I wouldn't send a driver out for more streets like these, but I would for those where the network still fails. And to get below 0.25°, the recipe has to change: the loss, the turns it practises with, the size of the photo. [unseen.py](unseen.py)
 <!-- end worth -->
 
 ## Would a sharper photo help?
@@ -260,6 +274,7 @@ If mud covers the lens, the network says "not turned, give or take a lot". That 
 KITTI has no road left that I haven't looked at. So another car comes first, because without new roads none of the other ideas can be tested.
 
 - **Another car first.** Everything here is one car in one city by day. The next blind test has to be on [nuScenes](https://www.nuscenes.org/) or [Argoverse 2](https://www.argoverse.org/av2.html), with rain, night, and other lidars.
+- **Practise where it does badly.** More streets like the ones it knows change nothing, [but others do](#would-more-roads-help).
 - **Both have to say so.** Rules and network never failed at the same check.
 - **Wait a little longer.** A knock stays, and a false alarm passes. <!-- begin wait -->On the 19 blind roads, 9 bad checks in a row instead of 2 would have silenced every false alarm, of the rules and of the network. Of the 41 knocks by one degree that had the time for it, both would still have caught all of them, 10 seconds later.<!-- end wait -->
 - **The whole photo.** The network sees every photo at half its size, the rules see all of it. If it is timid because it doubts, that's where I'd start.
@@ -297,6 +312,8 @@ Written with two textbooks next to it: *Dive into Deep Learning* by Zhang, Lipto
 | Has it learned enough, or too much? | 8.2, 9.3 | 3.6.2 | [train.py](train.py), the three runs |
 | Does it know what it doesn't know? | 5.3, 9.3.5 | | [widths.py](widths.py) |
 | Is it any good? | 8.5 | 4.6, 4.7 | [check.py](check.py), [cheat.py](cheat.py) |
+| Why does it say a bit less than there is? | 5.3.2 | | [timid.py](timid.py) |
+| Where does its error come from? | 8.2, 9.3.2 | | [unseen.py](unseen.py) |
 
 ## The weights
 

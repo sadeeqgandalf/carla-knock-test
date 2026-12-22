@@ -1066,16 +1066,54 @@ def worth():
     if min(len(q) for q in at.values()) < 2:
         return out, shown
     came = lambda n: " and ".join(f"{x['off']:.2f}°" for x in at[n])
-    axis = lambda n, k: sum(x["axes"][k] for x in at[n]) / len(at[n])          # up or down, sideways, tilt
-    longer = [json.loads((RESULTS / f"net/practice_{r}.json").read_text())["steps"][-1] for r in ("second", "third")]
-    out |= {"sideways": {n: round(axis(n, 1), 3) for n in at}, "tilt": {n: round(axis(n, 2), 3) for n in at}, "longer": [round(x["off"], 3) for x in longer]}
-    worst = max(x["off"] for n in (7, 14) for x in at[n])
-    if worst >= rule[14]:
+    if max(x["off"] for n in (7, 14) for x in at[n]) >= rule[14]:
         raise SystemExit("worth(): the sentences below say that the rule was wrong, and these numbers don't")
-    return out, shown + (f"\n**The rule was wrong.** For 14 roads it said {rule[14]:.2f}°, and the two runs came out at {came(14)}. For 7 roads it said {rule[7]:.2f}°, and it was {came(7)}. So the network does nearly as well with a quarter of the roads. "
-        f"I had taken the whole difference between new roads and known ones for a lack of roads. Most of it is something else, and more roads like these won't remove it.\n\n"
-        f"There is an effect, but the total hides it. Sideways, where a turn moves the dots most, it's off by {axis(7, 1):.3f}° with 7 roads, {axis(14, 1):.3f}° with 14 and {axis(27, 1):.3f}° with 27. The total is mostly tilt, the angle it finds hardest, and there it's {axis(7, 2):.2f}°, {axis(14, 2):.2f}° and {axis(27, 2):.2f}°.\n\n"
-        f"So I wouldn't send a driver out for more roads of this kind. Practising 40 minutes longer on the same ones helped more: {longer[0]['off']:.2f}° became {longer[1]['off']:.2f}°.\n")
+    out["blame"], why = blame()
+    return out, shown + (f"\n**The rule was wrong.** For 14 roads it said {rule[14]:.2f}°, and the two runs came out at {came(14)}. For 7 roads it said {rule[7]:.2f}°, and it was {came(7)}.\n\n" + why)
+
+
+def blame():
+    """Why the rule was wrong: the three sources of error in UDL 8.2, one after the other. Measured by net/unseen.py."""
+    o = json.loads((RESULTS / "net/unseen.json").read_text())
+    each = {kind: {name: [sum(v[n]) / 2 for n in ("7", "14")] for name, v in q.items()} for kind, q in o["each"].items()}         # both random starts together
+    on = {kind: [sum(o["mean"][kind][n]) / 2 for n in ("7", "14")] for kind in each}
+    twins = {axis: v["shared"] for axis, v in o["shared"]["check roads"]["27"].items()}
+    driven = [v for v in o["whole_road"].values() if v["rules"] is not None]                                                       # the rules say nothing about a parked car
+    rules, nets = max(abs(v["rules"]) for v in driven), max(abs(x) for v in driven for n in ("7", "14") for x in v[n])
+    everyone = [v for q in each.values() for v in q.values()]
+    easy = [v for v in everyone if v[0] <= 0.3]
+    floor = median([v[1] for v in easy])
+    few = lambda n: "one two three four five six seven eight nine ten".split()[n - 1]
+    if twins["tilt"] < 0.8 or nets < 3 * rules or on["other roads"][1] > 0.85 * on["other roads"][0] or max(abs(b - a) for a, b in easy) > 0.05:
+        raise SystemExit("blame(): the sentences below don't fit these numbers any more")
+    out = {"photos": o["photos"], "shared": twins, "on": {k: [round(x, 3) for x in v] for k, v in on.items()}, "each": {kind: {n: [round(x, 3) for x in v] for n, v in q.items()} for kind, q in each.items()},
+           "whole_road": {n: {"rules": v["rules"], "networks": v["7"] + v["14"]} for n, v in o["whole_road"].items()}, "rules_most": rules, "networks_most": nets, "floor": round(floor, 3), "easy": {kind: count(q.values(), lambda v: v[0] <= 0.3) for kind, q in each.items()}}
+    blame_picture(out)
+    return out, ("**Where I went wrong.** I had taken the error on known roads for the part that more roads can't remove. But a network learns its practice roads by heart, so that number is far too good. There are three sources of error (UDL 8.2, page 122), and I should have asked each of them:\n\n"
+                 f"- **Variance:** does it change from one training to the next? Hardly. Two networks with different random starts share {100 * twins['tilt']:.0f}% of their squared error in the tilt, and {100 * twins['sideways']:.0f}% sideways. So averaging several of them wouldn't help much either (UDL 9.3.2, page 146).\n"
+                 f"- **Noise:** is my label wrong? For the tilt, no. With nothing wrong, the networks read some roads as tilted from beginning to end, by up to {nets:.1f}°, and they agree with each other. The rules, which work in a completely different way, never read more than {math.ceil(100 * rules) / 100:.2f}° on those roads.\n"
+                 "- **Bias:** what every network gets wrong that is made and trained like this one. That's what is left.\n\n"
+                 "![Left: two networks miss the tilt of the same photos in the same way. Right: more practice roads help on the roads where the network does badly, and not on the others](../docs/blame.svg)\n\n"
+                 f"**More roads still help where it does badly.** The networks from 7 and from 14 roads have never seen {len(each['other roads'])} of the other practice roads either, so those became a second exam. There, twice the roads brought {on['other roads'][0]:.2f}° down to {on['other roads'][1]:.2f}°. Where the network already is at about {floor:.2f}°, more roads change nothing. {few(out['easy']['check roads']).capitalize()} of my ten check roads are like that, but only {few(out['easy']['other roads'])} of the other {len(each['other roads'])}.\n\n"
+                 f"So I wouldn't send a driver out for more streets like these, but I would for those where the network still fails. And to get below {floor:.2f}°, the recipe has to change: the loss, the turns it practises with, the size of the photo. [unseen.py](unseen.py)\n")
+
+
+def blame_picture(o):
+    """docs/blame.svg: every photo with the error of two networks, and every road with 7 and with 14 roads of practice."""
+    text = lambda x, y, words, extra="": f'<text x="{x:.0f}" y="{y:.0f}" {extra}>{words}</text>'
+    grey, W, top, size = 'fill="#a9aeae"', 920, 96, 330
+    X, Y = lambda v: 60 + (max(-1.2, min(1.2, v)) + 1.2) / 2.4 * size, lambda v: top + (1.2 - max(-1.2, min(1.2, v))) / 2.4 * size
+    drawn = [text(60, 40, "Two networks, the same photos", 'font-size="22" font-weight="600"'), text(60, 66, "how far each of them misses the tilt", grey)]
+    drawn += [f'<line x1="{X(-1.2):.0f}" x2="{X(1.2):.0f}" y1="{Y(0):.0f}" y2="{Y(0):.0f}" stroke="#2f3537"/><line x1="{X(0):.0f}" x2="{X(0):.0f}" y1="{Y(1.2):.0f}" y2="{Y(-1.2):.0f}" stroke="#2f3537"/><line x1="{X(-1.2):.0f}" x2="{X(1.2):.0f}" y1="{Y(-1.2):.0f}" y2="{Y(1.2):.0f}" stroke="#a9aeae" stroke-dasharray="3 7"/>']
+    drawn += [f'<path d="{"".join(f"M{X(a):.0f} {Y(b):.0f}h0" for a, b in o["photos"])}" stroke="#5cc8ff" stroke-width="7" stroke-linecap="round" opacity=".5"/>']
+    drawn += [text(X(v), top + size + 24, f"{v:+d}°".replace("+0", "0").replace("-", "−"), f'text-anchor="middle" {grey}') for v in (-1, 0, 1)] + [text(X(1.2), top + size + 48, "the first network", f'text-anchor="end" {grey}'), text(X(-1.2) + 6, top + 14, "the second", grey)]
+    U, V = lambda v: 540 + (v - 0.1) / 0.85 * size, lambda v: top + (0.95 - v) / 0.85 * size
+    drawn += [text(540, 40, "Do more roads help?", 'font-size="22" font-weight="600"'), text(540, 66, "every dot is a road that they never saw", grey)]
+    drawn += [f'<line x1="{U(0.1):.0f}" x2="{U(0.95):.0f}" y1="{V(v):.0f}" y2="{V(v):.0f}" stroke="#2f3537"/>{text(532, V(v) + 5, f"{v}°", f"text-anchor='end' {grey}")}{text(U(v), top + size + 24, f"{v}°", f"text-anchor='middle' {grey}")}' for v in (0.2, 0.4, 0.6, 0.8)]
+    drawn += [f'<line x1="{U(0.1):.0f}" x2="{U(0.95):.0f}" y1="{V(0.1):.0f}" y2="{V(0.95):.0f}" stroke="#a9aeae" stroke-dasharray="3 7"/>', text(U(0.66), V(0.84), "no gain", f'text-anchor="end" {grey}')]
+    drawn += [f'<circle cx="{U(a):.0f}" cy="{V(b):.0f}" r="7" {look}/>' for kind, look in (("other roads", 'fill="#7fd6a4"'), ("check roads", 'fill="#f3f1ec"')) for a, b in o["each"][kind].values()]
+    drawn += [text(U(0.95), V(0.3), "my ten check roads", 'text-anchor="end"'), text(U(0.95), V(0.24), f"{len(o['each']['other roads'])} other roads", 'text-anchor="end" fill="#7fd6a4"'), text(U(0.95), top + size + 48, "off with 7 practice roads", f'text-anchor="end" {grey}'), text(U(0.1) + 6, top + 14, "with 14", grey)]
+    (ROOT / "docs/blame.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} 492" font-family="Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f3f1ec"><rect width="{W}" height="492" rx="12" fill="#0f1112"/>' + "".join(drawn) + "</svg>\n")
 
 
 def reading(c):
