@@ -40,6 +40,6 @@ function mark(at) {
 $("rail-heights").textContent = `${r.heights[1]} or ${r.heights[0]} centimetres`;
 if (results.lasers) {
   const { without, with: now } = results.lasers;
-  $("rail-note").textContent = `Both heights come from the scans themselves: all points of one laser lie on a cone, and its tip gives the laser away. On the ${results.lasers.drives} real drives seen by then, following each beam from its own laser took the healthy checks that read as knocked from ${without.bad} to ${now.bad} of ${now.windows}.`;
+  $("rail-note").textContent = `Both heights come from the scans themselves: all points of one laser lie on a cone, and its tip gives the laser away. On the ${results.lasers.drives} real drives I tuned it on, following each beam from its own laser took the healthy checks that read as knocked from ${without.bad} to ${now.bad} of ${now.windows}.`;
 }
 closeup({ figure, svg: $("rail-photo"), buttons: [...$("rail-switch").children], picture: "data/rail.jpg", data: r, phone: "40 16 110 68", moved: (at) => { mark(at); $("rail-says").textContent = SAYS[at]; } });

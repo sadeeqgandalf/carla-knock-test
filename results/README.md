@@ -10,7 +10,7 @@ Written by `tools/summarise.py` from the CSV files in this folder. A window is t
 
 The same runs on the ten drives of the second test, to try out the whole machinery. No blind test: these drives had been looked at when the repaired rules and the network were made. The numbers in brackets are the 95% range: the wider one of what comes out when whole drives are drawn at random again and again, and of the exact range for that few separate tries. A check counts as a second and a half on watch.
 
-|  | before | all six fixes | repaired rules | network |
+|  | first version | all six fixes | repaired rules | network |
 |---|---|---|---|---|
 | **Nothing is wrong.** False alarms | **8** in 5 minutes on watch | **2** in 4 minutes on watch | **0** in 4 minutes on watch | **0** in 4 minutes on watch |
 | that is, in ten minutes | **16.4** (4.3 to 32.3) | **4.6** (0.0 to 16.6) | **0.0** (0.0 to 8.5) | **0.0** (0.0 to 8.5) |
@@ -25,7 +25,7 @@ The same runs on the ten drives of the second test, to try out the whole machine
 
 ### Turned straight along one axis, by 2°
 
-| 2° exactly | before | all six fixes | repaired rules | network |
+| 2° exactly | first version | all six fixes | repaired rules | network |
 |---|---|---|---|---|
 | left | 98% (88 to 100) | 68% (51 to 81) | 98% (87 to 100) | 100% (91 to 100) |
 | right | 100% (92 to 100) | 68% (51 to 81) | 98% (87 to 100) | 100% (91 to 100) |
@@ -35,7 +35,7 @@ The same runs on the ten drives of the second test, to try out the whole machine
 
 ### How many bad checks in a row before the light goes on
 
-| The light needs | before | all six fixes | repaired rules | network |
+| The light needs | first version | all six fixes | repaired rules | network |
 |---|---|---|---|---|
 | 2 bad checks in a row | 16.4 false in ten minutes | 4.6 false in ten minutes | 0.0 false in ten minutes | 0.0 false in ten minutes |
 | 3 bad checks in a row | 14.4 false in ten minutes | 2.3 false in ten minutes | 0.0 false in ten minutes | 0.0 false in ten minutes |
@@ -64,7 +64,7 @@ The same runs on the ten drives of the second test, to try out the whole machine
 
 ### Drive by drive
 
-| drive | minutes | before | all six fixes | repaired rules | network |
+| drive | minutes | first version | all six fixes | repaired rules | network |
 |---|---|---|---|---|---|
 | 2011_09_26 0059 | 0.6 | 0 of 21 bad | 0 of 17 bad | 0 of 17 bad | 0 of 17 bad |
 | 2011_09_26 0070 | 0.7 | **3 false**, 11 of 24 bad | **1 false**, 2 of 23 bad | 1 of 23 bad | 0 of 23 bad |

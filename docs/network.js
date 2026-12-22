@@ -24,11 +24,11 @@ const NAME = { old: "First version", final: "Six fixes", repaired: "Repaired rul
 function versus(svg, versions, value, end, ticks, tick, say) {
   const row = 58;
   chart(svg, versions.length * row + 34, (W, H, narrow) => {
-    const L = narrow ? 10 : 150, R = 62, high = narrow ? H / versions.length - 9 : row, X = (v) => L + (Math.min(v, end) / end) * (W - L - R), foot = versions.length * high;
+    const L = narrow ? 10 : 150, R = 62, X = (v) => L + (Math.min(v, end) / end) * (W - L - R), foot = versions.length * row;
     svg.innerHTML = ticks.map((t) => `<line class="axis" x1="${X(t)}" x2="${X(t)}" y1="0" y2="${foot}"/><text x="${X(t)}" y="${foot + 22}" text-anchor="middle">${tick(t)}</text>`).join("") +
-      versions.map((v, i) => { const [m, a, b] = value(v), y = i * high + (narrow ? high * 0.72 : high / 2);
-        return `<g class="v-${v}"><text class="who" x="0" y="${narrow ? y - 14 : y + 6}">${NAME[v]}</text><line class="range" x1="${X(a)}" x2="${X(b)}" y1="${y}" y2="${y}"/><circle cx="${X(m)}" cy="${y}" r="9"/><text class="who" x="${W}" y="${y + 6}" text-anchor="end">${say(m)}</text></g>`; }).join("");
-  });
+      versions.map((v, i) => { const [m, a, b] = value(v), y = i * row + (narrow ? 40 : row / 2);
+        return `<g class="v-${v}"><text class="who" x="0" y="${narrow ? y - 18 : y + 6}">${NAME[v]}</text><line class="range" x1="${X(a)}" x2="${X(b)}" y1="${y}" y2="${y}"/><circle cx="${X(m)}" cy="${y}" r="9"/><text class="who" x="${W}" y="${y + 6}" text-anchor="end">${say(m)}</text></g>`; }).join("");
+  }, 1);
 }
 const last = results.blind3 ?? (new URLSearchParams(location.search).has("rehearsal") ? results.rehearsal : null);   // ?rehearsal shows the dress rehearsal, for building this chart
 if (last) {

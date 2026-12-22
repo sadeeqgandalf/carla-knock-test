@@ -439,9 +439,9 @@ def third(test):
     lines.append(["The camera is 1° out. Checks that correct it to within 0.3°", *cells(lambda o: ranged(o["fixed"]))])
     for deg in ("0.5", "1"):
         if any(out[v]["knocks"][deg][2]["whole"] for v in versions):
-            followed = lambda k: f"{k['part']} of {k['whole']}" + (f", {k['delay_s']:.1f} s later" if k["delay_s"] is not None else "") + (f". {k['lit']} more were lit already" if k["lit"] else "")
+            followed = lambda k: f"{k['part']} of {k['whole']}" + (f", {k['delay_s']:.1f} s later" if k["delay_s"] is not None else "") + (f". {k['lit']} more {'was' if k['lit'] == 1 else 'were'} lit already" if k["lit"] else "")
             lines.append([f"**Knocked by {deg}°** in the middle of a minute. The alarm follows on", *cells(lambda o: followed(o["knocks"][deg][2]))])
-    head = [LABEL[v] for v in versions]
+    head = [LABEL[v].replace("before", "first version") for v in versions]
     tables = {"main": table(["", *head], lines),
               "straight": table(["2° exactly", *head], [[name, *cells(lambda o: ranged(o["straight"][name]))] for name in DIRECTIONS]),
               "each": table(["drive", "minutes", *head], [[d.replace("_drive_", " "), f"{frames[d] / 600:.1f}", *(f"{'**' + str(o['alarms']) + ' false**, ' if o['alarms'] else ''}{o['bad']} of {o['checks']} bad" if o["checks"] else "hardly moved" for o in (out[v]["each"][d] for v in versions))] for d in drives])}
@@ -485,7 +485,7 @@ def notes(test):
     text = ("In brackets: the range that fits the evidence, in 95 of 100 cases. A check compares the two sensors over 25 scenes, some 7.5 seconds of driving, and two bad ones in a row switch the light on. "
             f"Of the {half} turns by half a degree, {half - matter} are mostly a tilt and move the average dot by less than 5 pixels. The two newer versions are built to ignore those.")
     if any(test[v]["knocks"][deg][2]["whole"] for v in test["versions"] for deg in ("0.5", "1")):
-        text += " In the last two rows a minute counts only if the light was still off when the knock came, so the totals differ, and a version that cries wolf a lot gets out of its worst minutes. Some of those knocks hardly move the dots either."
+        text += " In the last two rows a minute counts only if the light was still off when the knock came, so the totals differ, and a version that cries wolf a lot is spared its worst minutes. Some of those knocks hardly move the dots either."
     return f"*{text}*\n"
 
 
