@@ -5,6 +5,8 @@ const $ = (id) => document.getElementById(id);
 const results = await fetch("data/results.json").then((r) => r.json());
 const minus = (s) => String(s).replace("-", "−");
 const add = (list, of) => list.reduce((sum, x) => sum + of(x), 0);
+const inHundred = ([part, all]) => Math.round((100 * part) / all);
+const hundred = (n, words) => `<figure><div class="hundred">${Array.from({ length: 100 }, (_, i) => `<i${i < n ? ' class="bad"' : ""}></i>`).join("")}</div><figcaption><b>${n} in 100</b>${words}</figcaption></figure>`;
 
 // ---- the same streets at five speeds
 {
@@ -39,11 +41,7 @@ const add = (list, of) => list.reduce((sum, x) => sum + of(x), 0);
 }
 
 // ---- one hundred windows for each number of places
-$("places").innerHTML = results.places.map((p) => {
-  const n = Math.round((100 * p.bad) / p.windows);
-  return `<figure><div class="hundred">${Array.from({ length: 100 }, (_, i) => `<i${i < n ? ' class="bad"' : ""}></i>`).join("")}</div>
-    <figcaption><b>${n} in 100</b>${p.places === 1 ? "one place: a parked car" : `${p.places} different places`}</figcaption></figure>`;
-}).join("");
+$("places").innerHTML = results.places.map((p) => hundred(inHundred([p.bad, p.windows]), p.places === 1 ? "one place: a parked car" : `${p.places} different places`)).join("");
 
 // ---- knocks, night and rain in the simulator
 if (results.knocks.length) {
@@ -72,10 +70,12 @@ function strips(box, { drives, alarms, versions }) {
 }
 if (results.blind) strips($("drives"), results.blind);
 if (results.blind2) {
-  const { errors, fixed } = results.blind2, share = ([part, all]) => `${Math.round((100 * part) / all)}%`;
+  const { errors, fixed, knocks } = results.blind2, late = knocks.final["1"], delays = [...late.delay_s].sort((a, b) => a - b);
   strips($("drives-2"), results.blind2);
-  $("drives-2-note").textContent = `It hasn't gone deaf. A camera half a degree out is noticed in ${share(errors.final["0.5"])} of checks (${share(errors.old["0.5"])} before) and one degree out in ${share(errors.final["1"])} (${share(errors.old["1"])}). ` +
-    `It also says better what to put right: it corrects a one-degree knock to within 0.3° in ${share(fixed.final)} of checks, up from ${share(fixed.old)}.`;
+  $("noticed").innerHTML = [["0.5", "half a degree"], ["1", "one degree"], ["3", "three degrees"]].map(([deg, words]) =>
+    `<div><h4>Turned by ${words}</h4><div>${hundred(inHundred(errors.old[deg]), "before")}${hundred(inHundred(errors.final[deg]), "all six fixes")}</div></div>`).join("");
+  $("noticed-note").textContent = `Turned by one degree half-way down the road instead, the camera set off the alarm on ${late.found} of the ${late.quiet} drives that had been quiet` + (delays.length ? `, typically ${Math.round(delays[delays.length >> 1])} seconds later. ` : ". ") +
+    `And its idea of how to turn the camera back is within 0.3° of the truth in ${inHundred(fixed.final)}% of checks after a one-degree knock. Before, that was ${inHundred(fixed.old)}%.`;
 }
 // a section whose results aren't in yet stays out of sight
 for (const [id, there] of [["places", results.places.length], ["drives", results.blind], ["drives-2", results.blind2]]) $(id).closest("section").hidden = !there;

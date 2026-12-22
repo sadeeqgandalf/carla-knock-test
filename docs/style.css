@@ -162,8 +162,11 @@ button[aria-pressed="true"] { background: var(--text); color: var(--ground); bor
 .hundred { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
 .hundred i { aspect-ratio: 1; border-radius: 2px; background: #4d6a5a; }
 .hundred .bad { background: var(--turn); }
-#places figcaption { font-size: 17px; margin-top: 12px; }
-#places b { display: block; color: var(--text); font-size: 21px; }
+#noticed { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px 44px; margin-top: 26px; }
+#noticed h4 { font-size: 17px; font-weight: 600; margin-bottom: 14px; }
+#noticed > div > div { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.hundred + figcaption { font-size: 17px; margin-top: 12px; }
+.hundred + figcaption b { display: block; color: var(--text); font-size: 21px; }
 
 /* One square per check: a row for each drive, before and after side by side */
 .drives { display: grid; grid-template-columns: max-content repeat(var(--versions, 2), 1fr); gap: 9px 36px; align-items: center; margin-top: 30px; color: var(--soft); font-size: 16px; }
@@ -198,6 +201,7 @@ a { color: inherit; }
   .drives > span { grid-column: 1 / -1; margin-top: 8px; }
   .drives > span:first-child, .drives.three .v-new { display: none; }
   #places { grid-template-columns: 1fr 1fr; }
+  #noticed { grid-template-columns: 1fr; }
   .tag, #knock-state { bottom: 8px; padding: 3px 9px; font-size: 14px; }
   .tag.left, #knock-state { left: 8px; }
   .tag.right { right: 8px; }
