@@ -14,6 +14,8 @@ import re
 from pathlib import Path
 from statistics import median
 
+import numpy
+
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "results"
 CARLA, DEV, BLIND = RESULTS / "carla", RESULTS / "dev", RESULTS / "blind"
@@ -417,6 +419,7 @@ def third(test):
                         "network over repaired, half a degree": apart(pairs["network", "half"], pairs["repaired", "half"], 100, only)}
     if "network" in versions:
         out["inside"] = inside({d: rows(folder / f"network/photos/{d}.csv") for d in drives})
+        out["together"] = together(folder, drives, lenses, test.get("stretch"))
 
     def ranged(o, digits=0):
         return "n/a" if o is None else f"{100 * o['part'] / o['whole']:.{digits}f}% ({100 * o['low']:.{digits}f} to {100 * o['high']:.{digits}f})"
@@ -445,6 +448,9 @@ def third(test):
     if "inside" in out:
         tables["inside"] = table(["One photo, nothing wrong", "it typically reads", "inside its give or take, should be 68%", "inside twice as much, should be 95%"],
                                  [[axis, degrees(o["typical"]).lstrip("+"), ranged(o["one"]), ranged(o["two"])] for axis, o in out["inside"].items()])
+        both = out["together"]
+        tables["together"] = table(["A whole check of 25 photos, nothing wrong", "inside its give or take, should be 68%", "inside twice as much, should be 95%"],
+                                   [["as the network says it", *map(ranged, both["as_it_is"].values())], [f"{both['stretch']} times as wide", *map(ranged, both["wider"].values())]])
     return out, tables
 
 
@@ -475,22 +481,62 @@ def promise(test):
         text += f"So for {' and '.join(below)} it's still too sure of itself. Or KITTI's own calibration is a little off there. This count can't tell the two apart. "
     if above:
         text += f"So for {' and '.join(above)} it's more modest than it has to be. "
-    return text + ("" if below or above else "So the promise held, as far as these roads can show. ") + "In brackets: the 95% range.\n"
+    text += "" if below or above else "So the promise held, as far as these roads can show. "
+    both = test["together"]
+    one, was = both["wider"]["one"], both["as_it_is"]["one"]
+    text += f"\n\nA whole check, {both['stretch']} times as wide as it says: **{100 * one['part'] / one['whole']:.0f}** of 100 ({100 * one['low']:.0f} to {100 * one['high']:.0f}), and {100 * was['part'] / was['whole']:.0f} as it is. "
+    text += "Still too sure." if one["high"] < 0.68 else "More modest than it has to be." if one["low"] > 0.68 else "So that number held too."
+    return text + " In brackets: the 95% range.\n"
+
+
+def known(r):
+    return [[r[f"known_{min(a, b)}{max(a, b)}"] for b in "xyz"] for a in "xyz"]
+
+
+def margin(m, k):
+    """The give or take about axis k, in degrees: the root of the k-th diagonal of the inverse of `known`."""
+    i, j = [x for x in range(3) if x != k]
+    whole = sum(m[0][a] * (m[1][(a + 1) % 3] * m[2][(a + 2) % 3] - m[1][(a + 2) % 3] * m[2][(a + 1) % 3]) for a in range(3))
+    return math.sqrt((m[i][i] * m[j][j] - m[i][j] ** 2) / whole)
 
 
 def inside(photos):
     """How often is the network's "give or take" true? With nothing wrong the right answer is zero, for every photo of every drive."""
     out = {}
-    def sigma(r, k):
-        """How sure it is about axis k: the k-th diagonal of the inverse of `known`."""
-        m = [[r[f"known_{min(a, b)}{max(a, b)}"] for b in "xyz"] for a in "xyz"]
-        i, j = [x for x in range(3) if x != k]
-        whole = sum(m[0][a] * (m[1][(a + 1) % 3] * m[2][(a + 2) % 3] - m[1][(a + 2) % 3] * m[2][(a + 1) % 3]) for a in range(3))
-        return math.sqrt((m[i][i] * m[j][j] - m[i][j] ** 2) / whole)
     for k, (axis, name) in enumerate((("rx", "up or down"), ("ry", "sideways"), ("rz", "tilt"))):
-        far = {d: [abs(r[axis]) / sigma(r, k) for r in q] for d, q in photos.items()}
+        far = {d: [abs(r[axis]) / margin(known(r), k) for r in q] for d, q in photos.items()}
         out[name] = {"typical": median(abs(r[axis]) for q in photos.values() for r in q), **{word: share([(count(z, lambda x: x <= most), len(z)) for z in far.values()], WINDOW) for word, most in (("one", 1), ("two", 2))}}
     return out
+
+
+def margin_px(m, lens):
+    """The same margin in pixels, as give_or_take_px() in C++: along its own axes the parts are independent, so their squares add up."""
+    values, axes = numpy.linalg.eigh(numpy.array(m))
+    return math.sqrt(sum((dots_off([0.1 * x for x in axes[:, k]], lens) / 0.1) ** 2 / values[k] for k in range(3)))
+
+
+def together(folder, drives, lenses, stretch=None):
+    """The same for a whole check, which adds up 25 photos. The margin of a sum is only true if every photo makes its own mistakes
+    (UDL 9.3.2, page 146). Neighbours show almost the same street and share theirs.
+
+    `stretch` is the one factor that makes it true, found by the rule of net/widths.py: the loss is lowest at the root of the mean square."""
+    photos, checks = ({d: rows(folder / f"network/{sub}{d}.csv") for d in drives} for sub in ("photos/", ""))
+    far, single, summed, pixels = {}, [], [], []
+    for d in drives:
+        single += [[r[a] ** 2 for a in ("rx", "ry", "rz")] for r in photos[d]]
+        far[d] = []
+        for c in checks[d]:
+            some = [known(r) for r in photos[d] if c["first_frame"] <= r["frame"] <= c["last_frame"]]
+            whole = [[sum(m[a][b] for m in some) for b in range(3)] for a in range(3)]
+            summed.append([c[f"err_{a}"] ** 2 for a in ("rx", "ry", "rz")])
+            pixels.append(margin_px(whole, lenses[d[:10]]))
+            far[d] += [abs(c[f"err_{a}"]) / margin(whole, k) for k, a in enumerate(("rx", "ry", "rz"))]
+    every = [z for q in far.values() for z in q]
+    mean = lambda q, k: sum(x[k] for x in q) / len(q)
+    stretch = stretch or round(math.sqrt(sum(z * z for z in every) / len(every)), 2)
+    within = lambda most: share([(count(z, lambda x: x <= most), len(z)) for z in far.values()], 3 * HOPS)
+    return {"stretch": stretch, "worth": round(sum(mean(single, k) / mean(summed, k) for k in range(3)) / 3, 1), "largest_px": round(stretch * max(pixels), 1),
+            "as_it_is": {"one": within(1), "two": within(2)}, "wider": {"one": within(stretch), "two": within(2 * stretch)}}
 
 
 def taken_away():
@@ -755,14 +801,14 @@ def main():
     first, first_tables = blind(FIRST)
     second, second_tables = blind(SECOND)
     rehearsed, rehearsed_tables = third(REHEARSAL)
-    last, last_tables = third(THIRD)
+    last, last_tables = third({**THIRD, "stretch": rehearsed["together"]["stretch"]})   # found on roads seen before, tried on new ones
     net, net_tables = learned()
     (ROOT / "docs/data/results.json").write_text(json.dumps({"speed": speed, "places": place_count, "walls": wall, "agreement": vote, "knocks": knock, "blind": first, "blind2": second, "rehearsal": rehearsed, "blind3": last, "network": net, "big": large, "straight": along,
                                                                "lasers": away and {"drives": away["all"]["drives"], "without": away["no lasers"], "with": away["all"]}}))
 
     text = ["# Every result\n", "Written by `tools/summarise.py` from the CSV files in this folder. A window is the 25 scenes that one check looks at.\n",
             f"- before: the first monitor's own settings\n- four fixes: `{SETTINGS.read_text().strip()}`" + (f"\n- all six fixes: `{FINAL.read_text().strip()}`" if FINAL.exists() else "") + "\n"]
-    names = {"main": "", "straight": "### Turned straight along one axis, by 2°\n", "patience": "### How many bad checks in a row before the light goes on\n", "inside": "### Is the network's give or take true?\n", "each": "### Drive by drive\n"}
+    names = {"main": "", "straight": "### Turned straight along one axis, by 2°\n", "patience": "### How many bad checks in a row before the light goes on\n", "inside": "### Is the network's give or take true?\n", "together": "", "each": "### Drive by drive\n"}
     ranges = "The numbers in brackets are the 95% range: the wider one of what comes out when whole drives are drawn at random again and again, and of the exact range for that few separate tries. A check counts as a second and a half on watch."
     if net:
         caught()
@@ -771,7 +817,7 @@ def main():
         if "time" in net:
             spent = net["time"]["int8"]
             facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
-        fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "tilt": f"{net['cheat'][best]['everything']['reads']['tilt']:.0f}% of it"})
+        fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "clear": f"even {rehearsed['together']['stretch']} times as wide, the margin of a whole check was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5", "tilt": f"{net['cheat'][best]['everything']['reads']['tilt']:.0f}% of it"})
     if last:
         text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x)]
     if rehearsed:

@@ -90,6 +90,21 @@ A bell curve makes a promise: 68 of 100 true answers lie inside the give or take
 
 On roads it had practised on, the network was honest. On new ones it was too sure of itself, because there it makes larger mistakes and doesn't know. One number repairs that. It is found on roads the network never practised on, it stretches every give or take by the same factor, and it changes no answer. With the number found on nine of the ten roads and tried on the tenth, the result is the same. [widths.py](widths.py)
 
+### Twenty-five photos are worth three
+
+The car adds up 25 photos before it says anything. If every photo made its own mistakes, most of them would cancel out, and the sum would be five times as exact as one photo. That's what the network counts on. But neighbouring photos show almost the same street, so they make the same mistakes, and those stay.
+
+<!-- begin together -->
+On the ten new roads, 25 photos were worth as much as 2.7 that make their own mistakes.
+
+| A whole check of 25 photos, nothing wrong | inside its give or take, should be 68% | inside twice as much, should be 95% |
+|---|---|---|
+| as the network says it | 23% (11 to 41) | 46% (30 to 65) |
+| 3.42 times as wide | 67% (46 to 80) | 97% (80 to 100) |
+<!-- end together -->
+
+The answers stay as they are. What was wrong is how sure the sum is of itself, and one number repairs that too. With a clean lens it would change no check: <!-- begin clear -->even 3.42 times as wide, the margin of a whole check was 2.1 pixels at most on these ten roads, and "I can't tell" starts at 5<!-- end clear -->. Behind a dirty lens it matters, because there the margin decides. I found this while the blind test was running, so the tested program doesn't have the repair yet. The new roads show whether the number holds.
+
 <!-- begin promise -->
 <!-- end promise -->
 

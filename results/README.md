@@ -50,6 +50,11 @@ The same runs on the ten drives of the second test, to try out the whole machine
 | sideways | 0.06° | 68% (51 to 81) | 94% (81 to 99) |
 | tilt | 0.19° | 62% (44 to 75) | 94% (81 to 99) |
 
+| A whole check of 25 photos, nothing wrong | inside its give or take, should be 68% | inside twice as much, should be 95% |
+|---|---|---|
+| as the network says it | 23% (11 to 41) | 46% (30 to 65) |
+| 3.42 times as wide | 67% (46 to 80) | 97% (80 to 100) |
+
 ### Drive by drive
 
 | drive | minutes | before | all six fixes | repaired rules | network |
