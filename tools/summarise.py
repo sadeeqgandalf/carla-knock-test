@@ -479,6 +479,21 @@ def verdict(test):
     return f"**Do the repaired rules cry wolf less often than my first version?** {first}\n\n**Is the network better than the repaired rules?** {word} {alarms} {notices}\n"
 
 
+def leaning(known, new, day="2011_09_26"):
+    """Item 12 of the plan: is a part of the error KITTI's own? Written before the results, like verdict()."""
+    k, right, some = known["lean"][day], lambda x: degrees(x).lstrip("+"), lambda n, whole: f"all {n}" if n == whole else f"{n}"
+    text = (f"With nothing wrong, the network read {k['right'][1]} of {k['drives']} roads of 26 September as turned a little to the right, by {right(k['network'])} on average. The rules, which work in a completely different way, read {some(k['right'][0], k['drives'])} of them so, by {right(k['rules'])}. "
+            "The one road of another day neither of them did. KITTI measured its sensors once for each day. If that day's measurement was a little off, then those two are right and my label is wrong.")          # label noise
+    if not new:
+        return text + " The blind test has eight more roads of that day, and will show whether it happens again.\n"
+    n, others = new["lean"][day], [o for d, o in new["lean"].items() if d != day]
+    rest = [sum(o[v] * o["drives"] for o in others) / sum(o["drives"] for o in others) for v in ("rules", "network")]
+    again = min(n["right"]) >= 0.8 * n["drives"] and all(n[v] > 2 * abs(r) for v, r in zip(("rules", "network"), rest))
+    return text + (f" The blind test had {n['drives']} more roads of that day, and the plan said what they should show: both leaning to the right again. " + ("They did" if again else "It isn't that simple") +
+                   f". The network read {some(n['right'][1], n['drives'])} of them to the right, by {right(n['network'])} on average, the rules {some(n['right'][0], n['drives'])}, by {right(n['rules'])}. On the {sum(o['drives'] for o in others)} roads of other days it was {right(rest[1])} and {right(rest[0])}. " +
+                   ("So a part of what I count as error is probably not theirs.\n" if again else "So that day's measurement explains it at best in part.\n"))
+
+
 def notes(test):
     """What a reader has to know to read the big table right."""
     matter, half = test["network"]["half_that_matters"]["whole"], test["network"]["errors"][0.5]["whole"]
@@ -828,6 +843,13 @@ def causes(speed, wall, place_count, vote, away):
          f"Measure where each laser sits from the scan itself, and follow the beam from there (`--place beam`). That leaves {percent(now['bad'], now['windows'])}. What remains of a one-degree error after correcting it falls from {degrees(no_trace['left']).lstrip('+')} to {degrees(now['left']).lstrip('+')}."]]) + "\n" + seen_before(away)
 
 
+def overlap():
+    """Do the drives of the third blind test go down streets that had been used before? knock/overlap.py looked it up by GPS."""
+    q = [r for r in csv.DictReader(open(RESULTS / "overlap.csv")) if r["test"] == "blind3"]
+    met = [int(r["beside_any_seen"]) / int(r["frames"]) for r in q if int(r["beside_any_seen"])]
+    return f"{len(q) - len(met)} of the {len(q)} drives of the third test never come within 20 metres of a street that had been used before" + (f". {'The last one does' if len(met) == 1 else 'The others do'} for {100 * max(met):.0f}% of its photos{' at most' if len(met) > 1 else ''}." if met else ".")
+
+
 def seen_before(away):
     """The settings were chosen on these drives, so what is left there is too good to be true. Say what it was on new ones."""
     now, new = away["all"], away["new roads"]
@@ -875,7 +897,7 @@ def main():
         if "time" in net:
             spent = net["time"]["int8"]
             facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
-        fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
+        fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "lean": leaning(rehearsed, last), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
                                          "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "clear": f"even {rehearsed['together']['stretch']} times as wide, the margin of a whole check was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5", "tilt": f"{net['cheat'][best]['everything']['reads']['tilt']:.0f}% of it"})
     if last:
         text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x)]
@@ -926,7 +948,7 @@ def main():
             fill(ROOT / "net/README.md", {"blind": f"There it raised {net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'} in {net_false['minutes']:.0f} minutes on watch. It noticed {net_half['part']} of {net_half['whole']} turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).\n", "promise": promise(last)})
         else:
             news = "The third blind test has been planned, and is not finished. Until then: [the first two](results/README.md).\n"
-        fill(ROOT / "README.md", {"last": news, "lasttable": f"<details>\n<summary>Every number, with its range</summary>\n\n{last_tables['main']}\n{notes(last)}\n</details>\n" if last else "", "short": short, "big": price, "cone": cone, "causes": causes(speed, wall, place_count, vote, away)})
+        fill(ROOT / "README.md", {"last": news, "lasttable": f"<details>\n<summary>Every number, with its range</summary>\n\n{last_tables['main']}\n{notes(last)}\n</details>\n" if last else "", "short": short, "new": overlap(), "big": price, "cone": cone, "causes": causes(speed, wall, place_count, vote, away)})
         story = "My monitor is there to warn when the camera gets knocked. It cried wolf, and a simulator showed me why."
         if last:
             story += f" On {len(last['drives'])} recorded drives that nobody had looked at, my first version raised <b>{rates['old']}</b> false alarms in ten minutes, the repaired one <b>{rates['repaired']}</b>. A small network that learned the same job raised <b>{rates['network']}</b>. <a href=\"#live\">Try it further down.</a>"

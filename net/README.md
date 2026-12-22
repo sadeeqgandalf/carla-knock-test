@@ -116,6 +116,12 @@ The answers stay as they are. What was wrong is how sure the sum is of itself, a
 <!-- begin promise -->
 <!-- end promise -->
 
+### Is a part of the error KITTI's?
+
+<!-- begin lean -->
+With nothing wrong, the network read 9 of 9 roads of 26 September as turned a little to the right, by 0.05° on average. The rules, which work in a completely different way, read all 9 of them so, by 0.07°. The one road of another day neither of them did. KITTI measured its sensors once for each day. If that day's measurement was a little off, then those two are right and my label is wrong. The blind test has eight more roads of that day, and will show whether it happens again.
+<!-- end lean -->
+
 ## Into the car
 
 There is no Python in the car. The network goes into an ONNX file, its numbers shrink from 32 bits to 8, and the [C++ monitor](../monitor/src/network.cpp) does the rest: reading the photo, drawing the dots, adding up the votes. [same.py](same.py) then runs a whole drive through both and compares every answer.

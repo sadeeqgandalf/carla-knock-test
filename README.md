@@ -81,6 +81,7 @@ The 1% at the end is from the 27 drives on which the settings were chosen, so it
 - Before each test, the program, its settings and the list of drives were committed, and none of the three changed until the test was over. The tags `frozen-1`, `frozen-2` and `frozen-3` mark the three moments.
 - How the third test's results get counted did improve while it was running, before anyone had opened one. [The plan](knock/third_test.md) lists every such change.
 - After a test its drives count as seen. They may teach the next version, but they can't test it any more.
+- A new drive can still go down an old street, so I checked by GPS. <!-- begin new -->18 of the 19 drives of the third test never come within 20 metres of a street that had been used before. The last one does for 1% of its photos.<!-- end new --> [knock/overlap.py](knock/overlap.py)
 - The raw results of the third test were committed before anyone read them.
 - The tables, the charts and the test results are written by [a script](tools/summarise.py) from the result files. CI runs it again and fails if anything differs.
 
@@ -107,6 +108,8 @@ monitor/build/cdm network --drive $D $(cat knock/network_settings.txt) --out net
 
 Add `--knock 0,2,0 --knock-frame 80` to turn the camera by 2° half-way. `-DCDM_NETWORK=ON` fetches ONNX Runtime. Without it the program has no network and needs only Eigen.
 
+The tests: `ctest --test-dir monitor/build` for the program, `pytest tests` for the rest. One of them checks on your own processor that the 8-bit network still answers like PyTorch.
+
 To train the network yourself, see [net/README.md](net/README.md#do-it-again). The simulator part needs [CARLA 0.9.16](https://github.com/carla-simulator/carla/releases/tag/0.9.16), Python 3.12 and a graphics card. It was recorded on a laptop with 4 GB of video memory.
 
 ```bash
@@ -126,6 +129,7 @@ tools/server.sh stop
 |---|---|
 | [monitor/](monitor/) | the C++ program, with tests. The first version was brought in as it was, and each change to it is one commit after that |
 | [net/](net/) | the network: examples, model, losses, training, exam, cheating test, export |
+| [tests/](tests/) | the network's labels and losses, the statistics behind the ranges, the simulator's geometry |
 | [knock/record.py](knock/record.py) | drives a street in CARLA and saves it in KITTI's layout |
 | [knock/geometry.py](knock/geometry.py) | the frames, poses and routes behind it, tested without CARLA |
 | [knock/measure.py](knock/measure.py) | runs every experiment |
