@@ -26,5 +26,9 @@ jobs:
           python-version: "3.12"
       - run: pip install numpy pytest
       - run: pytest tests
-      - name: The numbers in the README and on the page are the ones in the result files
-        run: python tools/summarise.py > /dev/null && git diff --exit-code
+      - name: The settings are the ones the rule picks, and the reported numbers the ones in the result files
+        run: |
+          python knock/choose_settings.py place > /dev/null
+          python knock/choose_settings.py surroundings > /dev/null
+          python tools/summarise.py > /dev/null
+          git diff --exit-code
