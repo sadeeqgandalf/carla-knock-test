@@ -156,3 +156,51 @@ TEST(KittiDrive, FramesReadFromDiskScoreTheSameAsFramesBuiltInMemory) {
   ASSERT_GT(memory, 0.0);
   EXPECT_NEAR(disk, memory, 1e-9 * memory);
 }
+
+// ---- choosing frames by distance travelled
+
+namespace {
+
+/// A drive that is only motion files: speed in m/s for each frame, ten a second.
+KittiDrive drive_with_speeds(const cdm::testing::TempDir& dir, const std::vector<double>& speeds) {
+  KittiDrive drive;
+  for (std::size_t i = 0; i < speeds.size(); ++i) {
+    const std::string path = dir.file(std::to_string(i) + ".txt");
+    std::ofstream out(path);
+    for (int column = 0; column < 30; ++column) out << (column == 8 ? speeds[i] : 0.0) << ' ';
+    drive.image_paths.push_back("unused");
+    drive.scan_paths.push_back("unused");
+    drive.motion_paths.push_back(path);
+  }
+  return drive;
+}
+
+}  // namespace
+
+TEST(ChooseFrames, WithoutAGateTakesEveryNthFrame) {
+  KittiDrive drive;
+  drive.image_paths.assign(10, "unused");
+  EXPECT_EQ(choose_frames(drive, 1, 3, 0.0), (std::vector<std::size_t>{1, 4, 7}));
+}
+
+TEST(ChooseFrames, AParkedCarAddsNothing) {
+  const cdm::testing::TempDir dir("gate");
+  std::vector<double> speeds(6, 10.0);        // a metre per frame
+  speeds.insert(speeds.end(), 50, 0.0);       // then parked
+  speeds.insert(speeds.end(), 6, 10.0);       // then off again
+  EXPECT_EQ(choose_frames(drive_with_speeds(dir, speeds), 0, 3, 2.0), (std::vector<std::size_t>{0, 3, 6, 57, 60}))
+      << "frame 6 is where the car came to rest, two metres on from frame 3";
+}
+
+TEST(ChooseFrames, SlowDrivingWaitsUntilTheCarHasMoved) {
+  const cdm::testing::TempDir dir("gate_slow");
+  EXPECT_EQ(choose_frames(drive_with_speeds(dir, std::vector<double>(21, 2.5)), 0, 1, 1.0),
+            (std::vector<std::size_t>{0, 4, 8, 12, 16, 20}));
+}
+
+TEST(ChooseFrames, TheGateNeedsMotionFiles) {
+  KittiDrive drive;
+  drive.image_paths.assign(3, "unused");
+  drive.motion_paths.assign(3, "");
+  EXPECT_THROW(choose_frames(drive, 0, 1, 1.0), std::runtime_error);
+}

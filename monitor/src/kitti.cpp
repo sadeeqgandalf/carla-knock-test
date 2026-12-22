@@ -131,13 +131,23 @@ void correct_frame(Frame& frame, const std::string& oxts_path, SweepCorrection c
   correct_sweep(frame.lidar, motion);
 }
 
-std::vector<Frame> load_kitti_frames(const KittiDrive& drive, const FrameLoadOptions& options) {
-  std::vector<std::size_t> selected;
-  const std::size_t stride = std::max<std::size_t>(options.stride, 1);
-  for (std::size_t i = options.first; i < drive.size(); i += stride) {
-    if (options.max_frames > 0 && selected.size() >= options.max_frames) break;
-    selected.push_back(i);
+std::vector<std::size_t> choose_frames(const KittiDrive& drive, std::size_t first, std::size_t stride,
+                                       double min_travel_m, double rate_hz) {
+  stride = std::max<std::size_t>(stride, 1);
+  std::vector<std::size_t> chosen;
+  double travelled = 0.0;
+  for (std::size_t i = first; i < drive.size(); ++i) {
+    if (min_travel_m > 0.0) travelled += static_cast<double>(read_kitti_motion(drive.motion_paths[i]).velocity.norm()) / rate_hz;
+    if (!chosen.empty() && (i - chosen.back() < stride || travelled < min_travel_m)) continue;
+    chosen.push_back(i);
+    travelled = 0.0;
   }
+  return chosen;
+}
+
+std::vector<Frame> load_kitti_frames(const KittiDrive& drive, const FrameLoadOptions& options) {
+  std::vector<std::size_t> selected = choose_frames(drive, options.first, options.stride, options.min_travel_m);
+  if (options.max_frames > 0 && selected.size() > options.max_frames) selected.resize(options.max_frames);
   std::vector<Frame> frames(selected.size());
   parallel_for(selected.size(), [&](std::size_t k) {
     const std::size_t i = selected[k];

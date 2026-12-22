@@ -39,7 +39,14 @@ enum class SweepCorrection { kOff, kClockwise, kCounterClockwise };
 /// Apply the correction to one frame. Does nothing when it is off.
 void correct_frame(Frame& frame, const std::string& oxts_path, SweepCorrection correction);
 
+/// Frames the monitor should look at: every stride-th frame, and, when
+/// `min_travel_m` is above zero, only once the vehicle has moved at least that
+/// far since the last one taken. A parked car then adds nothing.
+std::vector<std::size_t> choose_frames(const KittiDrive& drive, std::size_t first, std::size_t stride,
+                                       double min_travel_m, double rate_hz = 10.0);
+
 struct FrameLoadOptions {
+  double min_travel_m = 0.0;    ///< see choose_frames
   SweepCorrection sweep = SweepCorrection::kOff;
   std::size_t first = 0;        ///< index of the first frame to load
   std::size_t stride = 1;       ///< keep every stride-th frame

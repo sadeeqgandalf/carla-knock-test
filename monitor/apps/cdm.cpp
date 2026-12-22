@@ -148,7 +148,7 @@ struct Loaded {
   KittiCalibration calib;
   KittiDrive drive;
   std::vector<Frame> frames;
-  std::size_t stride = 1;
+  std::vector<std::size_t> frame_numbers;   ///< where each loaded frame sits in the drive
 };
 
 Loaded load(const Args& args) {
@@ -163,8 +163,10 @@ Loaded load(const Args& args) {
   options.lidar = lidar_params(args);
   options.image = image_params(args);
   options.sweep = sweep_correction(args);
-  loaded.stride = options.stride;
+  options.min_travel_m = args.number("min-travel", 0.0);
   loaded.frames = load_kitti_frames(loaded.drive, options);
+  loaded.frame_numbers = choose_frames(loaded.drive, options.first, options.stride, options.min_travel_m);
+  loaded.frame_numbers.resize(loaded.frames.size());
   return loaded;
 }
 
@@ -221,7 +223,7 @@ int cmd_sweep(const Args& args) {
         Vec6 offset = Vec6::Zero();
         offset(axis) = axis < 3 ? deg2rad(delta) : delta;
         const Alignment a = alignment(span, data.calib.camera, apply_offset(data.calib.T_cam0_velo, offset), map);
-        out << windows << ',' << start * data.stride << ',' << names[axis] << ',' << delta << ',' << a.score << ','
+        out << windows << ',' << data.frame_numbers[start] << ',' << names[axis] << ',' << delta << ',' << a.score << ','
             << a.points_in_view << '\n';
       }
     }
@@ -251,7 +253,7 @@ int cmd_inject(const Args& args) {
          "res_rx,res_ry,res_rz,residual_deg,pixels_before,pixels_after,start_score,end_score,evaluations,via_wide\n"
       << std::setprecision(8);
   for (const InjectionTrial& t : trials) {
-    out << t.window_index << ',' << t.first_frame * data.stride << ',' << t.injected_deg;
+    out << t.window_index << ',' << data.frame_numbers[t.first_frame] << ',' << t.injected_deg;
     for (int i = 0; i < 3; ++i) out << ',' << rad2deg(t.injected(i));
     out << ',' << t.fraction_worse;
     for (int i = 0; i < 3; ++i) out << ',' << rad2deg(t.correction(i));
@@ -301,7 +303,11 @@ int cmd_monitor(const Args& args) {
   const std::string frames_dir = args.str("frames-dir", "");
   if (!frames_dir.empty()) std::filesystem::create_directories(frames_dir);
 
-  DriftMonitor monitor(calib.camera, calib.T_cam0_velo, monitor_options(args));
+  MonitorOptions options = monitor_options(args);
+  const std::vector<std::size_t> chosen =
+      choose_frames(drive, 0, options.frame_stride, args.number("min-travel", 0.0), rate_hz);
+  options.frame_stride = 1;   // the frames are already thinned out
+  DriftMonitor monitor(calib.camera, calib.T_cam0_velo, options);
   std::ofstream out = open_csv(args.str("out"));
   out << "check,first_frame,last_frame,time_s,knocked,err_rx,err_ry,err_rz,error_deg,score_gain,exceeds,health\n"
       << std::setprecision(6);
@@ -311,11 +317,7 @@ int cmd_monitor(const Args& args) {
   std::size_t checks_before_knock = 0;
   std::size_t bad_checks_before_knock = 0;
   double settled_error_deg = 0.0;
-  for (std::size_t i = 0; i < drive.size(); ++i) {
-    if (!monitor.wants_next()) {
-      monitor.skip();
-      continue;
-    }
+  for (const std::size_t i : chosen) {
     const RgbImage rgb = read_rgb(drive.image_paths[i]);
     Frame frame = make_frame(rgb, read_velodyne_bin(drive.scan_paths[i]), lidar, image);
     correct_frame(frame, drive.motion_paths[i], sweep_correction(args));
@@ -339,8 +341,8 @@ int cmd_monitor(const Args& args) {
     }
     if (check->health == Health::kDrifted && first_alarm_frame < 0) first_alarm_frame = static_cast<long>(i);
     settled_error_deg = check->error_deg;
-    out << check->index << ',' << check->first_frame << ',' << check->last_frame << ','
-        << static_cast<double>(check->last_frame) / rate_hz << ',' << (knocked ? 1 : 0);
+    out << check->index << ',' << chosen[check->first_frame] << ',' << chosen[check->last_frame] << ','
+        << static_cast<double>(chosen[check->last_frame]) / rate_hz << ',' << (knocked ? 1 : 0);
     for (int k = 0; k < 3; ++k) out << ',' << rad2deg(check->error(k));
     out << ',' << check->error_deg << ',' << check->score_gain << ',' << (check->exceeds ? 1 : 0) << ','
         << health_name(check->health) << '\n';
@@ -474,6 +476,7 @@ void usage() {
       "  --gamma 0.8                         reach of the camera edge map; 0.98 is the paper's value\n"
       "  --wide-gamma 0                      above 0: also build a wide map and use the two-step search\n"
       "  --brightness linear|log\n"
+      "  --min-travel 0                      metres the car must move before another frame is used (needs oxts files)\n"
       "  --sweep off|cw|ccw                  correct each sweep for the vehicle's motion (needs oxts files)\n"
       "  --search-step 0.4 --min-step 0.025  search step sizes in degrees\n\n"
       "The paper's method is: --edges ring --smooth 0 --gamma 0.98 --image-edges plain\n\n"
