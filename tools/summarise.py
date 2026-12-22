@@ -579,6 +579,37 @@ def by_the_book(turn, margin, flat=False):
     return (says(turn) - says(-turn)) / (2 * turn)
 
 
+def cured(nets, checks):
+    """Did practice with even turns make it less timid, and does the light gain by it? Two trainings each way. All of these words, and the numbers that choose
+    between them, were written before the two trainings with even turns began. See verdict() for why."""
+    was, now = ("plain", "plain_2"), ("flat", "flat_2")
+    if not all(r in nets and r in checks for r in was + now):
+        return None, ""
+    both = lambda f, runs: sum(map(f, runs)) / 2
+    apart = lambda f: max(abs(f(q[0]) - f(q[1])) for q in (was, now))                                      # luck: what another random start changes
+    unsure = lambda r: nets[r]["tilt"][-1][1]                                                               # the share of a tilt that it sees where it is least sure
+    before, after = both(unsure, was), both(unsure, now)
+    gone = (after - before) / (1 - before)
+    judged = "held" if gone >= 0.7 else "wrong" if gone <= 0.3 else "in part"
+    said = (f"**{dict(held='The explanation held.', wrong='The explanation was wrong.').get(judged, 'The explanation is only a part of the truth.')}** Two trainings with even turns, compared with two of the same length as before: "
+            f"where the network is least sure, it now sees {100 * after:.0f}% of a tilt instead of {100 * before:.0f}%. "
+            + {"held": "So its timidness came from the turns I gave it to practise with.", "wrong": "By the book it should have been 100%. So something else makes it timid, and I don't know yet what.",
+               "in part": "By the book it should have been 100%. So something else makes it timid as well, and I don't know yet what."}[judged] + "\n\n")
+
+    off = lambda r: nets[r]["nothing_wrong_deg"][2]                                                         # the price: how far off the tilt is with a healthy camera
+    fifth = lambda v: sorted(v)[len(v) // 20]                                                               # all but one in twenty are larger
+    strong = {r: -fifth([-x["dots_px"] for x in q if x["knock"] == "nothing wrong"]) for r, q in checks.items()}
+    weak = {r: fifth([x["dots_px"] for x in q if x["true_px"] >= 5]) for r, q in checks.items()}            # half a degree in a random direction, if it matters
+    room = lambda r: weak[r] / strong[r]                                                                    # stays the same if all answers are multiplied by 1.1
+    dearer, better = both(off, now) - both(off, was), both(room, now) - both(room, was)
+    said += (f"It has the price that the book names (UDL 8.3.3, page 125). With nothing wrong, one photo misses the tilt by {both(off, now):.2f}° instead of {both(off, was):.2f}°. " if dearer > apart(off) else
+             f"The price that the book names (UDL 8.3.3, page 125) didn't show. With nothing wrong, one photo misses the tilt by {both(off, now):.2f}°, and before it was {both(off, was):.2f}°. ")
+    said += (f"Does the light gain by it? It needs room for its bar, between healthy checks and those with a turn of half a degree that matters. With even turns, 19 of 20 healthy checks read under {both(strong.get, now):.1f} pixels, and 19 of 20 of the others over {both(weak.get, now):.1f}, {both(room, now):.2f} times as much. "
+             f"Before, it was {both(strong.get, was):.1f} and {both(weak.get, was):.1f}, {both(room, was):.2f} times as much. "
+             + ("So the next network practises with even turns.\n" if better > apart(room) else "So even turns alone make it worse, and I'd leave the practice as it is.\n" if better < -apart(room) else "Another random start changes as much. So for the light it hardly matters, and what would help is less doubt.\n"))
+    return {"judged": judged, "gone": round(gone, 2), "unsure": {r: unsure(r) for r in was + now}, "tilt_off": {r: off(r) for r in was + now}, "strong": strong, "weak": weak, "room": {r: round(room(r), 3) for r in was + now}}, said
+
+
 def timid():
     """Why the network reads small turns too small: what timid.py measured, beside what the loss and the practice turns ask for."""
     file = RESULTS / "net/timid.json"
@@ -604,10 +635,10 @@ def timid():
     said = (f"The line isn't fitted. It's calculated from the loss and from the turns that the network practised with. The dots are the network itself, on {found['photos']:,} photos of ten roads it never practised on, sorted by how sure it is. "
             f"A perfect learner would see {100 * book[0]:.0f}% of a tilt where the photo is clear and {100 * book[-1]:.0f}% where it isn't. Mine sees {100 * tested[0][1]:.0f}% and {100 * tested[-1][1]:.0f}%. "
             f"So most of this isn't a mistake of the network. It does what I asked for, and I asked for the wrong thing. Not all of it fits, though: of a tilt by a quarter of a degree a perfect learner would see only {100 * quarter:.0f}%, and mine sees {100 * seen:.0f}%.\n\n")
-    if not evenly:
-        said += ("**The test for this explanation**, written down before the training: practise again with turns spread evenly, without the extra helping of small ones. Then a perfect learner would see 100% of a tilt, however unsure it is. "
-                 "If my network still sees much less where it's unsure, the explanation is wrong.\n")
-    return {"photos": found["photos"], "tested": tested, "book": book}, said
+    outcome, told = cured(nets, {r: words(file) for r in nets if (file := RESULTS / f"net/even_{r}.csv").exists()})
+    said += ("**The test for this explanation**, written down before the training: practise again with turns spread evenly, without the extra helping of small ones. Then a perfect learner would see 100% of a tilt, however unsure it is. "
+             "If my network still sees much less where it's unsure, the explanation is wrong.\n" + (f"\n{told}" if told else ""))
+    return {"photos": found["photos"], "tested": tested, "book": book, "cured": outcome}, said
 
 
 def leaning(known, new, day="2011_09_26"):

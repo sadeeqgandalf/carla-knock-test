@@ -33,6 +33,12 @@ KNOCKS = {"nothing wrong": (0, 0, 0), "2 left": (0, 2, 0), "2 right": (0, -2, 0)
           "0.5 up": (-0.5, 0, 0), "0.5 down": (0.5, 0, 0), "2 tilt": (0, 0, 2), "1 tilt": (0, 0, 1)}
 
 
+def half(many=12, seed=0):
+    """Turns by half a degree in random directions, as in the blind tests. Turned straight along one axis, as above, nearly every one is noticed, and that can't tell two networks apart."""
+    way = torch.randn(many, 3, generator=torch.Generator().manual_seed(seed))
+    return {"nothing wrong": (0, 0, 0)} | {f"half {k + 1}": tuple(v) for k, v in enumerate((0.5 * way / way.norm(dim=1, keepdim=True)).tolist())}
+
+
 def scenes(road, step=3, metres=1.0):
     """The photos a check may use: at least three apart, and only once the car has moved. As choose_frames() in C++."""
     chosen, moved = [], 0.0
@@ -84,12 +90,13 @@ if __name__ == "__main__":
     a.add_argument("--net", type=Path, required=True)
     a.add_argument("--out", type=Path, required=True)
     a.add_argument("--turn", choices=["photo", "dots"], default="photo")
+    a.add_argument("--half", action="store_true", help="twelve turns by half a degree in random directions instead")
     a = a.parse_args()
     net = Net().cuda().eval()
     net.load_state_dict(torch.load(a.net, weights_only=True))
     roads = Roads(a.roads, split(a.roads)[1])
     table = []
-    for name, knock in KNOCKS.items():
+    for name, knock in (half() if a.half else KNOCKS).items():
         rows, off = [], []
         for i, road in enumerate(roads.drives):
             first = roads.list.index((i, 0))
@@ -101,7 +108,7 @@ if __name__ == "__main__":
                 px, most = dots_off(turned, road)
                 miss = (turned - torch.tensor(knock, device="cuda")).norm().item()
                 rows.append({"knock": name, "road": road["name"], "frame": road["frames"][chosen[end - 1]], **{k: round(x, 4) for k, x in zip(("rx", "ry", "rz"), turned.tolist())},
-                             "off_deg": round(miss, 4), "dots_px": round(px, 3), "bad": int(px >= most)})
+                             "off_deg": round(miss, 4), "dots_px": round(px, 3), "bad": int(px >= most), **({"true_px": round(dots_off(torch.tensor(knock, dtype=torch.float32), road)[0], 3)} if a.half else {})})
         off = torch.cat(off)
         table += rows
         bad = sum(r["bad"] for r in rows)
