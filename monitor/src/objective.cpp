@@ -20,7 +20,7 @@ bool all_have_wide_maps(FrameSpan frames) {
   return std::all_of(frames.begin(), frames.end(), [](const Frame& frame) { return frame.has_wide_map(); });
 }
 
-Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, EdgeMap map) {
+Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, EdgeMap map, int every) {
   const Eigen::Matrix<float, 3, 4> M = camera.lidar_to_pixel(T_cam_lidar).cast<float>();
   const float min_depth = static_cast<float>(kMinDepthM);
 
@@ -37,7 +37,7 @@ Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_li
     const Eigen::Index n = frame.lidar.size();
     double score = 0.0;
     long in_view = 0;
-    for (Eigen::Index i = 0; i < n; ++i) {
+    for (Eigen::Index i = 0; i < n; i += every) {
       const float x = frame.lidar.points(0, i);
       const float y = frame.lidar.points(1, i);
       const float z = frame.lidar.points(2, i);

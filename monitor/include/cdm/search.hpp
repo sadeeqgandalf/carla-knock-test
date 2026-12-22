@@ -38,6 +38,7 @@ struct RefineOptions {
   int max_iterations = 60;
   bool full_grid = true;   ///< true: 3^k - 1 neighbours per step; false: 2k axis moves
   EdgeMap map = EdgeMap::kSharp;       ///< which edge map the score reads
+  int every = 1;                       ///< look at every n-th point only
   Vec6 first_guess = Vec6::Zero();     ///< where the search begins, as an offset from T_start
 };
 
@@ -60,6 +61,17 @@ inline RefineOptions wide_search_defaults() {
   RefineOptions options;
   options.map = EdgeMap::kWide;
   options.min_step = make_offset(0.1, 0.1, 0.1);
+  return options;
+}
+
+/// Search settings for the wide map when the sharp one has its surroundings subtracted. That sharp map is flat
+/// away from its peak, so after a large knock the search on it has nothing to climb. This one only has to
+/// bring it within reach: long strides, one axis at a time, on a quarter of the points.
+inline RefineOptions far_search_defaults() {
+  RefineOptions options = wide_search_defaults();
+  options.initial_step = make_offset(1.6, 1.6, 1.6);
+  options.full_grid = false;
+  options.every = 4;
   return options;
 }
 
@@ -93,8 +105,15 @@ struct Estimate {
 /// one drive the wide step wandered tens of degrees away to a pose where
 /// different points are in view and the sharp score is no longer comparable.
 /// It is kept as an option so that result can be reproduced.
+///
+/// With the surroundings subtracted from the sharp map (ImageEdgeParams::surroundings_px) the wide map earns
+/// its keep: see far_search_defaults(), and check_calibration() for when it is used.
 Estimate estimate_offset(FrameSpan frames, const Camera& camera, const Pose& T_start,
                          const EstimateOptions& options = {});
+
+/// Steps 2 and 3 of the above, given the result of step 1.
+Estimate look_further(FrameSpan frames, const Camera& camera, const Pose& T_start, const EstimateOptions& options,
+                      const Estimate& so_far);
 
 /// How widely a window agrees that one calibration beats another.
 ///
@@ -113,5 +132,12 @@ struct Agreement {
 std::vector<double> frame_gains(FrameSpan frames, const Camera& camera, const Pose& current, const Pose& candidate);
 
 Agreement agreement(FrameSpan frames, const Camera& camera, const Pose& current, const Pose& candidate);
+
+/// How clearly a calibration beats chance: the mean over the frames of its score, divided by the standard error.
+///
+/// This needs edge maps with their surroundings subtracted (ImageEdgeParams::surroundings_px). There, points
+/// dropped at random earn nothing on average, so near zero means the points do not land on the picture's
+/// outlines at all. For other maps there is no telling, and it returns infinity.
+double beats_chance(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar);
 
 }  // namespace cdm

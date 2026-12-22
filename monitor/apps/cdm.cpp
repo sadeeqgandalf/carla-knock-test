@@ -129,6 +129,7 @@ EstimateOptions search_options(const Args& args) {
     stage->initial_step = make_offset(step, step, step);
     stage->full_grid = mode == "full";
   }
+  if (args.number("surroundings", 0) > 0) options.wide = far_search_defaults();
   options.sharp.min_step = make_offset(min_step, min_step, min_step);
   return options;
 }
@@ -243,6 +244,20 @@ int cmd_sweep(const Args& args) {
   return 0;
 }
 
+MonitorOptions monitor_options(const Args& args) {
+  MonitorOptions options;
+  options.frame_stride = args.count("stride", options.frame_stride);
+  options.window = args.count("window", options.window);
+  options.hop = args.count("hop", options.hop);
+  options.alarm_deg = args.number("alarm", options.alarm_deg);
+  options.checks_to_alarm = static_cast<int>(args.count("checks-to-alarm", static_cast<std::size_t>(options.checks_to_alarm)));
+  options.checks_to_clear = static_cast<int>(args.count("checks-to-clear", static_cast<std::size_t>(options.checks_to_clear)));
+  options.min_agreement = args.number("min-agreement", options.min_agreement);
+  options.search = search_options(args);
+  options.baseline = args.offset("baseline");
+  return options;
+}
+
 /// Add a known rotation error to the reference and see whether it is noticed and undone.
 int cmd_inject(const Args& args) {
   const Loaded data = load(args);
@@ -252,7 +267,7 @@ int cmd_inject(const Args& args) {
   config.rotation_deg = args.list("levels", config.rotation_deg);
   config.trials_per_level = static_cast<int>(args.count("trials", 3));
   config.seed = args.count("seed", 1);
-  config.search = search_options(args);
+  config.monitor = monitor_options(args);
   const double test_step = args.number("test-step", 0.25);
   config.test_step = make_offset(test_step, test_step, test_step);
 
@@ -262,7 +277,7 @@ int cmd_inject(const Args& args) {
   std::ofstream out = open_csv(args.str("out"));
   out << "window,first_frame,injected_deg,inj_rx,inj_ry,inj_rz,fraction_worse,cor_rx,cor_ry,cor_rz,estimate_deg,"
          "res_rx,res_ry,res_rz,residual_deg,pixels_before,pixels_after,start_score,end_score,evaluations,via_wide,"
-         "share_better,agree_t\n"
+         "share_better,agree_t,chance_t,exceeds\n"
       << std::setprecision(8);
   for (const InjectionTrial& t : trials) {
     out << t.window_index << ',' << data.frame_numbers[t.first_frame] << ',' << t.injected_deg;
@@ -273,7 +288,7 @@ int cmd_inject(const Args& args) {
     for (int i = 0; i < 3; ++i) out << ',' << rad2deg(t.residual(i));
     out << ',' << rotation_deg(t.residual) << ',' << t.pixels_before << ',' << t.pixels_after << ',' << t.start_score
         << ',' << t.end_score << ',' << t.evaluations << ',' << (t.took_wide_proposal ? 1 : 0) << ','
-        << t.agreement.share_better << ',' << t.agreement.t << '\n';
+        << t.agreement.share_better << ',' << t.agreement.t << ',' << t.beats_chance << ',' << (t.exceeds ? 1 : 0) << '\n';
   }
   std::cout << trials.size() << " trials -> " << args.str("out") << "\n";
   return 0;
@@ -326,20 +341,6 @@ int cmd_votes(const Args& args) {
   return 0;
 }
 
-MonitorOptions monitor_options(const Args& args) {
-  MonitorOptions options;
-  options.frame_stride = args.count("stride", options.frame_stride);
-  options.window = args.count("window", options.window);
-  options.hop = args.count("hop", options.hop);
-  options.alarm_deg = args.number("alarm", options.alarm_deg);
-  options.checks_to_alarm = static_cast<int>(args.count("checks-to-alarm", static_cast<std::size_t>(options.checks_to_alarm)));
-  options.checks_to_clear = static_cast<int>(args.count("checks-to-clear", static_cast<std::size_t>(options.checks_to_clear)));
-  options.min_agreement = args.number("min-agreement", options.min_agreement);
-  options.search = search_options(args);
-  options.baseline = args.offset("baseline");
-  return options;
-}
-
 const char* health_name(Health h) { return h == Health::kOk ? "ok" : "drifted"; }
 
 /// Replay a drive through the monitor, optionally knocking the camera part-way through.
@@ -371,7 +372,7 @@ int cmd_monitor(const Args& args) {
   DriftMonitor monitor(calib.camera, calib.T_cam0_velo, options);
   std::ofstream out = open_csv(args.str("out"));
   out << "check,first_frame,last_frame,time_s,knocked,err_rx,err_ry,err_rz,error_deg,score_gain,exceeds,health,"
-         "agree_t,share_better,unsure\n"
+         "agree_t,share_better,unsure,chance_t,lost\n"
       << std::setprecision(6);
 
   long first_alarm_frame = -1;
@@ -408,7 +409,7 @@ int cmd_monitor(const Args& args) {
     for (int k = 0; k < 3; ++k) out << ',' << rad2deg(check->error(k));
     out << ',' << check->error_deg << ',' << check->score_gain << ',' << (check->exceeds ? 1 : 0) << ','
         << health_name(check->health) << ',' << check->agreement.t << ',' << check->agreement.share_better << ','
-        << (check->unsure ? 1 : 0) << '\n';
+        << (check->unsure ? 1 : 0) << ',' << check->beats_chance << ',' << (check->lost ? 1 : 0) << '\n';
   }
 
   std::cout << drive.size() << " frames, " << checks << " checks -> " << args.str("out") << "\n";
@@ -541,10 +542,12 @@ void usage() {
       "  --place hit|boundary|beam           edge point on the last hit, or between the two beams (beam: traced from each laser)\n"
       "  --image-edges directional|plain     one camera edge map per direction, or a single one\n"
       "  --gamma 0.8                         reach of the camera edge map; 0.98 is the paper's value\n"
-      "  --wide-gamma 0                      above 0: also build a wide map and use the two-step search\n"
+      "  --wide-gamma 0                      above 0: also search on a map that reaches further, and keep the better result.\n"
+      "                                      With --surroundings this only improves the correction, never the verdict\n"
       "  --surroundings 0                    above 0: an edge counts only for how far it stands out within this many pixels\n"
       "  --brightness linear|log\n"
-      "  --min-agreement 0                   ignore an error unless the frames back it this widely (see Agreement)\n"
+      "  --min-agreement 0                   ignore an error unless the frames back it this widely (see Agreement); with\n"
+      "                                      --surroundings also how clearly the calibration in use must beat chance\n"
       "  --min-travel 0                      metres the car must move before another frame is used (needs oxts files)\n"
       "  --sweep off|cw|ccw                  correct each sweep for the vehicle's motion (needs oxts files)\n"
       "  --search-step 0.4 --min-step 0.025  search step sizes in degrees\n\n"

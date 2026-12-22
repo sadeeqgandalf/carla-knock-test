@@ -57,11 +57,13 @@ struct Alignment {
 /// step across rings reads the horizontal one; a point that is both takes the
 /// larger, or their average if the maps have had their surroundings subtracted. Higher means the two sensors agree better. A frame built without a
 /// wide map answers a request for it with its sharp map.
-Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, EdgeMap map = EdgeMap::kSharp);
+/// `every` = 4 looks at every fourth point only, for a quarter of the work.
+Alignment alignment(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, EdgeMap map = EdgeMap::kSharp,
+                    int every = 1);
 
 inline double alignment_score(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar,
-                              EdgeMap map = EdgeMap::kSharp) {
-  return alignment(frames, camera, T_cam_lidar, map).score;
+                              EdgeMap map = EdgeMap::kSharp, int every = 1) {
+  return alignment(frames, camera, T_cam_lidar, map, every).score;
 }
 
 /// True when every frame carries a wide map.

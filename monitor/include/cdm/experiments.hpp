@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "cdm/camera.hpp"
+#include "cdm/monitor.hpp"
 #include "cdm/objective.hpp"
 #include "cdm/search.hpp"
 #include "cdm/se3.hpp"
@@ -37,7 +38,7 @@ struct InjectionConfig {
   std::vector<double> rotation_deg = {0.0, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0};
   int trials_per_level = 3;               ///< random rotation axes tried per window and level
   std::uint64_t seed = 1;
-  EstimateOptions search;
+  MonitorOptions monitor;                 ///< its window, hop and stride are not used: see above
   Vec6 test_step = make_offset(0.25, 0.25, 0.25);
 };
 
@@ -56,11 +57,13 @@ struct InjectionTrial {
   int evaluations = 0;
   bool took_wide_proposal = false;  ///< the answer came by way of the wide map
   Agreement agreement;              ///< how widely the frames back the correction
+  double beats_chance = 0.0;        ///< how clearly the disturbed calibration beats chance
+  bool exceeds = false;             ///< the monitor's verdict on this window
 };
 
 /// For every window and every error level: disturb the reference calibration by
 /// a rotation of that size about a random axis, then run the neighbour test and
-/// the two-step search from the disturbed calibration.
+/// the monitor's own check on the disturbed calibration.
 std::vector<InjectionTrial> run_injection_trials(FrameSpan frames, const Camera& camera, const Pose& T_reference,
                                                  const InjectionConfig& config = {});
 

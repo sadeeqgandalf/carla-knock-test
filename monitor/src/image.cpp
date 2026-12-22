@@ -159,15 +159,15 @@ EdgeMapPair camera_edge_map_pair(const RgbImage& rgb, const ImageEdgeParams& par
     first = edge_strength(gray);
   }
 
-  auto spread = [&](float gamma) {
+  auto spread = [&](float gamma, int surroundings_px) {
     CameraEdgeMaps maps;
     maps.vertical = spread_edges(first, params.alpha, gamma);
     if (params.directional) maps.horizontal = spread_edges(second, params.alpha, gamma);
-    if (params.surroundings_px > 0) {
+    if (surroundings_px > 0) {
       double total = 0.0;
       for (FloatImage* map : {&maps.vertical, &maps.horizontal}) {
         for (const float v : map->data) total += static_cast<double>(v);
-        subtract_surroundings(*map, params.surroundings_px);
+        subtract_surroundings(*map, surroundings_px);
       }
       maps.level = static_cast<float>(total / static_cast<double>(maps.vertical.data.size() + maps.horizontal.data.size()));
     }
@@ -175,8 +175,8 @@ EdgeMapPair camera_edge_map_pair(const RgbImage& rgb, const ImageEdgeParams& par
   };
 
   EdgeMapPair pair;
-  pair.sharp = spread(params.gamma);
-  if (params.wide_gamma > 0.f) pair.wide = spread(params.wide_gamma);
+  pair.sharp = spread(params.gamma, params.surroundings_px);
+  if (params.wide_gamma > 0.f) pair.wide = spread(params.wide_gamma, 0);   // its job is to be felt from afar
   return pair;
 }
 

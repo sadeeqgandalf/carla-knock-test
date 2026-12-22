@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 
 #include "cdm/parallel.hpp"
 
@@ -19,12 +20,35 @@ std::vector<int> active_axes(const Vec6& step) {
 }
 
 std::vector<double> score_offsets(FrameSpan frames, const Camera& camera, const Pose& T, const Vec6& centre,
-                                  const std::vector<Vec6>& offsets, EdgeMap map = EdgeMap::kSharp) {
-  std::vector<double> scores(offsets.size(), 0.0);
-  parallel_for(offsets.size(), [&](std::size_t i) {
-    scores[i] = alignment_score(frames, camera, apply_offset(T, centre + offsets[i]), map);
+                                  const std::vector<Vec6>& offsets, EdgeMap map = EdgeMap::kSharp, int every = 1) {
+  std::vector<Pose> poses;
+  poses.reserve(offsets.size());
+  for (const Vec6& offset : offsets) poses.push_back(apply_offset(T, centre + offset));
+
+  // Every offset on one frame before the next frame. The offsets all read the same few pixels around each
+  // point, so a frame's maps are fetched from memory once instead of once per offset.
+  std::vector<std::vector<double>> by_frame(frames.size(), std::vector<double>(poses.size(), 0.0));
+  parallel_for(frames.size(), [&](std::size_t f) {
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+      by_frame[f][i] = alignment_score(FrameSpan(&frames[f], 1), camera, poses[i], map, every);
+    }
   });
+  std::vector<double> scores(offsets.size(), 0.0);
+  for (const std::vector<double>& one : by_frame) {
+    for (std::size_t i = 0; i < scores.size(); ++i) scores[i] += one[i];
+  }
   return scores;
+}
+
+/// The mean divided by its standard error. The floor only avoids dividing by zero. Identical frames, as from a
+/// parked car, agree perfectly and prove nothing: thin them out by distance travelled first.
+double mean_over_error(const std::vector<double>& values) {
+  const double n = static_cast<double>(values.size());
+  double mean = 0.0;
+  for (const double v : values) mean += v / n;
+  double variance = 0.0;
+  for (const double v : values) variance += (v - mean) * (v - mean) / (n - 1.0);
+  return mean / std::sqrt(std::max(variance, 1e-8) / n);
 }
 
 }  // namespace
@@ -79,7 +103,7 @@ NeighbourTest neighbour_test(FrameSpan frames, const Camera& camera, const Pose&
 RefineResult refine(FrameSpan frames, const Camera& camera, const Pose& T_start, const RefineOptions& options) {
   RefineResult result;
   result.offset = options.first_guess;
-  result.start_score = alignment_score(frames, camera, apply_offset(T_start, result.offset), options.map);
+  result.start_score = alignment_score(frames, camera, apply_offset(T_start, result.offset), options.map, options.every);
   result.evaluations = 1;
 
   Vec6 step = options.initial_step;
@@ -98,7 +122,7 @@ RefineResult refine(FrameSpan frames, const Camera& camera, const Pose& T_start,
   while (result.iterations < options.max_iterations && !converged()) {
     ++result.iterations;
     const std::vector<Vec6> moves = options.full_grid ? grid_neighbours(step) : axis_neighbours(step);
-    const std::vector<double> scores = score_offsets(frames, camera, T_start, result.offset, moves, options.map);
+    const std::vector<double> scores = score_offsets(frames, camera, T_start, result.offset, moves, options.map, options.every);
     result.evaluations += static_cast<int>(moves.size());
 
     const auto top = std::max_element(scores.begin(), scores.end());
@@ -126,17 +150,24 @@ Estimate estimate_offset(FrameSpan frames, const Camera& camera, const Pose& T_s
   estimate.end_score = direct.end_score;
   estimate.evaluations = direct.evaluations;
   if (!options.use_wide || frames.empty() || !all_have_wide_maps(frames)) return estimate;
+  return look_further(frames, camera, T_start, options, estimate);
+}
 
+Estimate look_further(FrameSpan frames, const Camera& camera, const Pose& T_start, const EstimateOptions& options,
+                      const Estimate& so_far) {
   RefineOptions wide = options.wide;
   wide.map = EdgeMap::kWide;
   wide.first_guess = Vec6::Zero();
   const RefineResult proposal = refine(frames, camera, T_start, wide);
 
+  RefineOptions sharp = options.sharp;
+  sharp.map = EdgeMap::kSharp;
   sharp.first_guess = proposal.offset;
   const RefineResult via_wide = refine(frames, camera, T_start, sharp);
-  estimate.evaluations += proposal.evaluations + via_wide.evaluations;
 
-  if (via_wide.end_score > direct.end_score) {
+  Estimate estimate = so_far;
+  estimate.evaluations += proposal.evaluations + via_wide.evaluations;
+  if (via_wide.end_score > so_far.end_score) {
     estimate.offset = via_wide.offset;
     estimate.end_score = via_wide.end_score;
     estimate.took_wide_proposal = true;
@@ -163,20 +194,19 @@ Agreement agreement(FrameSpan frames, const Camera& camera, const Pose& current,
   const std::vector<double> gains = frame_gains(frames, camera, current, candidate);
   Agreement result;
   if (gains.size() < 2) return result;
-  const double n = static_cast<double>(gains.size());
-  double mean = 0.0;
-  double better = 0.0;
-  for (const double g : gains) {
-    mean += g / n;
-    better += g > 0.0 ? 1.0 : 0.0;
-  }
-  double variance = 0.0;
-  for (const double g : gains) variance += (g - mean) * (g - mean) / (n - 1.0);
-  result.share_better = better / n;
-  // The floor only avoids dividing by zero. Identical frames, as from a parked car,
-  // agree perfectly and prove nothing: thin them out by distance travelled first.
-  result.t = mean / std::sqrt(std::max(variance, 1e-8) / n);
+  result.share_better = static_cast<double>(std::count_if(gains.begin(), gains.end(), [](double g) { return g > 0.0; })) /
+                        static_cast<double>(gains.size());
+  result.t = mean_over_error(gains);
   return result;
+}
+
+double beats_chance(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar) {
+  std::vector<double> shares;
+  for (std::size_t i = 0; i < frames.size(); ++i) {
+    const double scale = static_cast<double>(frames[i].edges.level) * static_cast<double>(frames[i].lidar.weights.sum());
+    if (scale > 0.0) shares.push_back(alignment_score(FrameSpan(&frames[i], 1), camera, T_cam_lidar) / scale);
+  }
+  return shares.size() < 2 ? std::numeric_limits<double>::infinity() : mean_over_error(shares);
 }
 
 }  // namespace cdm

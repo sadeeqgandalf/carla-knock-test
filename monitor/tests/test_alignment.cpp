@@ -226,6 +226,44 @@ TEST_F(AlignmentTest, TwoStepEstimateRecoversInjectedRotations) {
   EXPECT_FALSE(one_step.took_wide_proposal);
 }
 
+TEST_F(AlignmentTest, WithSurroundingsSubtractedALargeKnockNeedsTheFarSearch) {
+  ImageEdgeParams fair;
+  fair.surroundings_px = 10;
+  fair.wide_gamma = 0.9f;
+  const std::vector<Frame> seen = synthetic_frames(rig(), 12, {}, fair);
+  EstimateOptions far;
+  far.wide = far_search_defaults();
+  EstimateOptions near;
+  near.use_wide = false;
+  const Pose start = apply_offset(rig().T_cam_lidar, make_offset(2.0, -4.0, 1.0));
+  auto left_over = [&](const EstimateOptions& options) {
+    const Estimate estimate = estimate_offset(seen, rig().camera, start, options);
+    return rotation_deg(offset_between(rig().T_cam_lidar, apply_offset(start, estimate.offset)));
+  };
+  EXPECT_GT(left_over(near), 1.0) << "the sharp score is flat this far out";
+  EXPECT_LT(left_over(far), 0.35);
+}
+
+TEST_F(AlignmentTest, OnlyTheRightCalibrationBeatsChance) {
+  ImageEdgeParams fair;
+  fair.surroundings_px = 10;
+  const std::vector<Frame> seen = synthetic_frames(rig(), 12, {}, fair);
+  const double right = beats_chance(seen, rig().camera, rig().T_cam_lidar);
+  EXPECT_GT(right, 8.0);
+  for (const Vec6& knock : {make_offset(0.0, 6.0, 0.0), make_offset(-5.0, 0.0, 3.0), make_offset(3.0, -9.0, -2.0)}) {
+    // Not quite zero: this small world is all straight boards, and some always line up by accident.
+    EXPECT_LT(beats_chance(seen, rig().camera, apply_offset(rig().T_cam_lidar, knock)), 0.5 * right) << rad2deg(knock.head<3>().norm()) << " degrees off";
+  }
+  EXPECT_TRUE(std::isinf(beats_chance(frames(), rig().camera, rig().T_cam_lidar))) << "a plain sum cannot tell";
+}
+
+TEST_F(AlignmentTest, LookingAtEveryFourthPointGivesAboutAQuarterOfTheScore) {
+  const Alignment all = alignment(frames(), rig().camera, rig().T_cam_lidar);
+  const Alignment some = alignment(frames(), rig().camera, rig().T_cam_lidar, EdgeMap::kSharp, 4);
+  EXPECT_NEAR(static_cast<double>(some.points_in_view), 0.25 * static_cast<double>(all.points_in_view), 0.05 * static_cast<double>(all.points_in_view));
+  EXPECT_NEAR(some.score, 0.25 * all.score, 0.05 * all.score);
+}
+
 TEST_F(AlignmentTest, AMisleadingWideMapCannotOverruleTheSharpOne) {
   // Give every frame a wide map that belongs to a picture shifted 12 pixels to
   // the right, about 1.9 degrees of yaw at this focal length. A search on the

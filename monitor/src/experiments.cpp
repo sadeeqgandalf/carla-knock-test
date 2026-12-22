@@ -37,9 +37,12 @@ std::vector<InjectionTrial> run_injection_trials(FrameSpan frames, const Camera&
         const Pose T_disturbed = apply_offset(T_reference, trial.injected);
         trial.fraction_worse = neighbour_test(window, camera, T_disturbed, config.test_step).fraction_worse();
 
-        const Estimate refined = estimate_offset(window, camera, T_disturbed, config.search);
+        const Check check = check_calibration(window, camera, T_disturbed, config.monitor);
+        const Estimate& refined = check.estimate;
         trial.correction = refined.offset;
-        trial.agreement = agreement(window, camera, T_disturbed, apply_offset(T_disturbed, refined.offset));
+        trial.agreement = check.agreement;
+        trial.beats_chance = check.beats_chance;
+        trial.exceeds = check.exceeds;
         trial.residual = offset_between(T_reference, apply_offset(T_disturbed, refined.offset));
         trial.pixels_before = mean_pixel_shift(window, camera, T_reference, T_disturbed);
         trial.pixels_after = mean_pixel_shift(window, camera, T_reference, apply_offset(T_disturbed, refined.offset));

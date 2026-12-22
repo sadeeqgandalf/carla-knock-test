@@ -30,6 +30,11 @@ struct MonitorOptions {
   /// How widely the frames must back an error before it counts: the smallest
   /// Agreement::t. A knocked camera is wrong in every scene, while a misleading
   /// scene is wrong in one. Zero turns the test off.
+  ///
+  /// With the surroundings subtracted from the edge maps it is also how clearly the
+  /// calibration in use must beat chance. If it does not, that counts as an error,
+  /// whether or not the search found the way back. Without this a large knock could
+  /// pass unnoticed: from too far away the search ends anywhere, and no frame backs that.
   double min_agreement = 0.0;
 
   /// What the monitor reads on a calibration known to be good, taken when the
@@ -50,8 +55,11 @@ struct Check {
   double error_deg = 0.0;        ///< rotation size of `error`
   double score_gain = 0.0;       ///< relative score improvement the suggested calibration brings
   Pose suggested;                ///< the calibration the search prefers
-  Agreement agreement;           ///< how widely the frames back `suggested` over the calibration in use
-  bool exceeds = false;          ///< error_deg >= alarm_deg, and the frames back it
+  Estimate estimate;             ///< how it got there
+  Agreement agreement;           ///< how widely the frames back the best calibration close by over the one in use
+  bool exceeds = false;          ///< error_deg >= alarm_deg and the frames back it, or the calibration is lost
+  double beats_chance = 0.0;     ///< how clearly the calibration in use beats chance (infinite if the maps cannot tell)
+  bool lost = false;             ///< it does not beat chance
   bool unsure = false;           ///< error_deg >= alarm_deg, but too few frames back it: the alarm stays as it was
   Health health = Health::kOk;   ///< state after this check
 };
@@ -99,6 +107,10 @@ class DriftMonitor {
 
 /// One estimate on a fixed set of frames, without any state: the building block
 /// of DriftMonitor::push, exposed for experiments.
+///
+/// If the frames come with a fair score (surroundings subtracted) and a wide map, it first decides from close
+/// by whether something is wrong. Only then does it look further away for what would put it right. So a place
+/// far off that happens to score well can never raise the alarm by itself.
 Check check_calibration(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar, const MonitorOptions& options);
 
 }  // namespace cdm

@@ -1,6 +1,6 @@
 #include "cdm/monitor.hpp"
 
-#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 
@@ -8,16 +8,31 @@ namespace cdm {
 
 Check check_calibration(FrameSpan frames, const Camera& camera, const Pose& T_cam_lidar,
                         const MonitorOptions& options) {
-  const Estimate refined = estimate_offset(frames, camera, T_cam_lidar, options.search);
   Check check;
-  check.suggested = apply_offset(T_cam_lidar, refined.offset);
-  check.error = offset_between(check.suggested, T_cam_lidar) - options.baseline;
-  check.error_deg = rotation_deg(check.error);
-  check.score_gain = refined.start_score > 0.0 ? refined.end_score / refined.start_score - 1.0 : 0.0;
+  check.beats_chance = beats_chance(frames, camera, T_cam_lidar);
+  const bool look_later = options.search.use_wide && std::isfinite(check.beats_chance) && all_have_wide_maps(frames);
+
+  auto settle = [&](const Estimate& estimate) {
+    check.estimate = estimate;
+    check.suggested = apply_offset(T_cam_lidar, estimate.offset);
+    check.error = offset_between(check.suggested, T_cam_lidar) - options.baseline;
+    check.error_deg = rotation_deg(check.error);
+    check.score_gain = estimate.start_score > 0.0 ? estimate.end_score / estimate.start_score - 1.0 : 0.0;
+  };
+
+  EstimateOptions search = options.search;
+  if (look_later) search.use_wide = false;
+  settle(estimate_offset(frames, camera, T_cam_lidar, search));
   check.agreement = agreement(frames, camera, T_cam_lidar, check.suggested);
+
+  const bool wary = options.min_agreement > 0.0;
   const bool large = check.error_deg >= options.alarm_deg;
-  check.unsure = large && options.min_agreement > 0.0 && check.agreement.t < options.min_agreement;
-  check.exceeds = large && !check.unsure;
+  const bool backed = !wary || check.agreement.t >= options.min_agreement;
+  check.lost = wary && check.beats_chance < options.min_agreement;
+  check.exceeds = (large && backed) || check.lost;
+  check.unsure = large && !check.exceeds;
+
+  if (look_later && check.exceeds) settle(look_further(frames, camera, T_cam_lidar, options.search, check.estimate));
   return check;
 }
 

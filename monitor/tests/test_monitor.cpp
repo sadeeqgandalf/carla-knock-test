@@ -200,6 +200,57 @@ TEST_F(MonitorTest, PushedFramesAreDroppedByTheStrideToo) {
   EXPECT_TRUE(monitor.push(frame(2, kNever, Vec6::Zero())).has_value());    // kept, window full
 }
 
+TEST_F(MonitorTest, AKnockTooLargeToUndoStillRaisesTheAlarm) {
+  ImageEdgeParams fair;
+  fair.surroundings_px = 10;
+  const std::vector<Frame> seen = synthetic_frames(rig(), 12, {}, fair);
+  MonitorOptions options = small_options();
+  options.min_agreement = 4.0;
+  options.search.use_wide = false;   // it will not find the way back from here
+  DriftMonitor monitor(rig().camera, rig().T_cam_lidar, options);
+  std::optional<Check> last;
+  for (std::size_t i = 0; i < 40; ++i) {
+    Frame f = seen[i % seen.size()];
+    if (i >= 12) f = with_sensor_knock(std::move(f), rig().T_cam_lidar, make_offset(-5.0, 8.0, 3.0));
+    if (const std::optional<Check> check = monitor.push(std::move(f))) {
+      last = check;
+      if (i < 12) {
+        EXPECT_FALSE(check->lost);
+        EXPECT_EQ(check->health, Health::kOk);
+      }
+    }
+  }
+  ASSERT_TRUE(last);
+  EXPECT_TRUE(last->lost);
+  EXPECT_TRUE(last->exceeds);
+  EXPECT_FALSE(last->unsure);
+  EXPECT_EQ(monitor.health(), Health::kDrifted);
+}
+
+TEST_F(MonitorTest, LooksFurtherOnlyOnceSomethingIsWrong) {
+  ImageEdgeParams fair;
+  fair.surroundings_px = 10;
+  fair.wide_gamma = 0.9f;
+  const std::vector<Frame> seen = synthetic_frames(rig(), 12, {}, fair);
+  MonitorOptions options = small_options();
+  options.min_agreement = 4.0;
+  options.search.wide = far_search_defaults();
+  MonitorOptions stay_close = options;
+  stay_close.search.use_wide = false;
+
+  const Check good = check_calibration(seen, rig().camera, rig().T_cam_lidar, options);
+  EXPECT_FALSE(good.exceeds);
+  EXPECT_EQ(good.estimate.evaluations, check_calibration(seen, rig().camera, rig().T_cam_lidar, stay_close).estimate.evaluations);
+
+  const Pose knocked = apply_offset(rig().T_cam_lidar, make_offset(2.0, -4.0, 1.0));
+  const Check bad = check_calibration(seen, rig().camera, knocked, options);
+  EXPECT_TRUE(bad.exceeds);
+  EXPECT_LT(rotation_deg(offset_between(rig().T_cam_lidar, bad.suggested)), 0.35) << "it finds the way back";
+  const Check shy = check_calibration(seen, rig().camera, knocked, stay_close);
+  EXPECT_TRUE(shy.exceeds) << "the verdict does not depend on it";
+  EXPECT_GT(rotation_deg(offset_between(rig().T_cam_lidar, shy.suggested)), 1.0);
+}
+
 TEST(MonitorOptionsCheck, RejectsSettingsThatCanNeverProduceACheck) {
   const SyntheticRig rig = synthetic_rig();
   for (const int which : {0, 1, 2, 3, 4}) {
