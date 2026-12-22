@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Is the camera knocked, or is the car just fast?</title>
+<title>Has the camera been knocked?</title>
 <meta name="description" content="A warning light for self-driving cars: has the camera been knocked? Hand-made rules against a small neural network, on real roads that nobody had seen. The network runs live in your browser.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1112'/%3E%3Crect x='8' y='5' width='6' height='22' rx='1' fill='%23a9aeae'/%3E%3Cg fill='%23ff8a5c'%3E%3Ccircle cx='15' cy='8' r='2'/%3E%3Ccircle cx='20' cy='8' r='2'/%3E%3Ccircle cx='15' cy='16' r='2'/%3E%3Ccircle cx='20' cy='16' r='2'/%3E%3Ccircle cx='15' cy='24' r='2'/%3E%3Ccircle cx='20' cy='24' r='2'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
@@ -11,40 +11,95 @@
 <body>
 
 <header>
-  <h1>Is the camera knocked, or is the car just fast?</h1>
-  <p>Each dot is a laser measurement drawn on the camera's photo. When both sensors line up, the dots sit on the things they hit. Try each slider.</p>
-<!-- begin result -->
-  <p class="result">My monitor is there to warn when the camera gets knocked. It cried wolf, and a simulator showed me why. On ten real roads it had never seen, false alarms went from <b>4</b> to <b>2</b>, and wrong readings from <b>19%</b> of checks to <b>4%</b>.</p>
-<!-- end result -->
+  <h1>Has the camera been knocked?</h1>
+  <p>A self-driving car draws its laser's dots on the camera's photo. If something knocks the camera by two degrees, the dots hang beside the things they hit, and nothing announces it. A small neural network sees it, and says how far the camera has turned. It runs right here, in your browser. <b>Knock the camera and see.</b></p>
+<!-- begin headline -->
+<!-- end headline -->
 </header>
 
-<div class="bench">
-  <canvas id="view" role="img" aria-label="Street photo with laser dots drawn on top. The dots move as you use the sliders."></canvas>
-
-  <div class="controls">
-    <label class="turn">
-      <span>Turn the camera <output id="turn-out">0.0°</output></span>
-      <input type="range" id="turn" min="-1.5" max="1.5" step="0.05" value="0">
-    </label>
-    <label class="speed">
-      <span>Drive faster <output id="speed-out">0 km/h</output></span>
-      <input type="range" id="speed" min="0" max="130" step="1" value="0">
-    </label>
-    <p class="verdict" id="verdict" aria-live="polite"></p>
-  </div>
-
-  <div class="lenses">
-    <figure><canvas id="left"></canvas><figcaption>Trees on the left, enlarged</figcaption></figure>
-    <figure><canvas id="right"></canvas><figcaption>Pole on the right, enlarged</figcaption></figure>
-  </div>
-  <div class="colour" role="group" aria-label="Dot colours">
-    <button data-colour="distance" aria-pressed="true">Colour by distance</button>
-    <button data-colour="time" aria-pressed="false">Colour by when it was measured</button>
-    <span id="legend"></span>
-  </div>
-</div>
-
 <main>
+  <section class="wide" id="live" aria-label="Knock the camera and see what the network says">
+    <canvas id="live-view" role="img" aria-label="Two cyclists wait in front of the car. Laser dots are drawn on the photo and move with the sliders. A white line from each patch of dots shows where the network wants them."></canvas>
+    <div class="controls live">
+      <label class="turn"><span>Left or right <output id="live-side-out">0.0°</output></span><input type="range" id="live-side" min="-3" max="3" step="0.05" value="2"><svg id="live-side-says" class="says" aria-hidden="true"></svg></label>
+      <label class="turn"><span>Up or down <output id="live-level-out">0.0°</output></span><input type="range" id="live-level" min="-3" max="3" step="0.05" value="0"><svg id="live-level-says" class="says" aria-hidden="true"></svg></label>
+      <label class="turn"><span>Tilt <output id="live-tilt-out">0.0°</output></span><input type="range" id="live-tilt" min="-3" max="3" step="0.05" value="0"><svg id="live-tilt-says" class="says" aria-hidden="true"></svg></label>
+    </div>
+    <p class="verdict" id="live-verdict" aria-live="polite">Waking up the network…</p>
+    <div class="switch">
+      <button id="live-fix" disabled>Let it put the dots back</button>
+      <button id="live-knock">Knock it at random</button>
+      <button id="live-cover" aria-pressed="false">Cover the lens</button>
+    </div>
+    <p class="note">Every white line is one patch's vote: from where its dots are to where it wants them. The more a vote weighs, the brighter the line. <span id="live-time"></span></p>
+  </section>
+
+  <section class="wide">
+    <h2>How it knows</h2>
+    <p class="lead">One eye looks at the photo, the other at the dots. For every patch of the street the network asks where these dots would fit best. Then each patch votes: how far its dots have to slide, and how sure it is. One turn of the camera has to explain all the votes.</p>
+    <img class="inside" src="network.jpg" width="1876" height="1130" loading="lazy" alt="One photo on its way through the network. The camera is turned by two degrees and the laser's dots miss two cyclists. Each eye turns its picture into coloured patches, and the same colours appear a little further right for the dots. The network answers 2.0 degrees, and the dots fit again.">
+    <p class="lead">Nobody labelled a single photo. The camera was fine on the roads I used, so I turned every photo by a random angle, and that angle is the label. A wrong answer costs the network a lot if it was sure of it, and being unsure always costs a little. That's how it learned to say how sure it is.</p>
+<!-- begin facts -->
+    <p class="note">1.1 million weights, 80 minutes of practice on a laptop's graphics chip, 7,267 photos, and nobody labelled one of them. In the car it is a file of 1.3 MB. On two threads of the laptop's processor one photo takes 51 ms, and the next one comes after 100.</p>
+<!-- end facts -->
+  </section>
+
+  <section>
+    <h2>The first network cheated</h2>
+    <p class="lead">It did well in every test I had. Then I covered the lens. Nobody can know how far a camera is turned from a black photo. The first network still read almost half of every turn up or down.</p>
+    <div class="caught">
+      <figure><h3>The first network</h3><svg id="black-first" role="img" aria-label="What the first network answers with a black photo, against the true turn. The answers rise with the truth, in a narrow band."></svg><figcaption id="black-first-says"></figcaption></figure>
+      <figure><h3>The one you just tried</h3><svg id="black-now" role="img" aria-label="What the new network answers with a black photo, against the true turn. The answers fall a little as the truth rises, in a band that is wider than the whole chart."></svg><figcaption id="black-now-says"></figcaption></figure>
+    </div>
+    <p class="lead">For practice I had turned the dots, because that is easier than turning the photo. The right answer is the same. But a lidar measures in rings, and the rings are level on every road. Now they were turned too, so the network learned to read a part of the answer off the rings, without the photo.</p>
+    <p class="lead">With a clean lens it still worked. But in a real car the rings always look level. So with mud on the lens it said “all is well”, and was sure of it. A warning light must never do that. I turned the photo instead, and trained again.</p>
+  </section>
+
+  <section class="wide" id="third" hidden>
+    <h2>Nineteen roads that none of them had seen</h2>
+    <p class="lead" id="third-lead"></p>
+    <div class="versus">
+      <figure><h3>Nothing is wrong. How often does the light come on?</h3><svg id="third-false" role="img" aria-label="False alarms in ten minutes for each of the four versions, with their ranges"></svg></figure>
+      <figure><h3>The camera is half a degree out. How many checks notice?</h3><svg id="third-half" role="img" aria-label="Share of checks that notice half a degree for each of the four versions, with their ranges"></svg></figure>
+    </div>
+    <p class="note" id="third-note"></p>
+  </section>
+
+  <section class="wide part">
+    <h2>The long way there</h2>
+    <p class="lead">Before the network there was a monitor made of rules that I wrote by hand. It slides the dots a little each way and looks where they fit the edges in the photo best.</p>
+<!-- begin result -->
+    <p class="result">It cried wolf, and a simulator showed me why. On ten real roads it had never seen, false alarms went from <b>4</b> to <b>2</b>, and wrong readings from <b>19%</b> of checks to <b>4%</b>.</p>
+<!-- end result -->
+    <h3>Is the camera knocked, or is the car just fast?</h3>
+    <p class="lead">When both sensors line up, the dots sit on the things they hit. Try each slider: speed looks a lot like damage.</p>
+    <div class="bench">
+      <canvas id="view" role="img" aria-label="Street photo with laser dots drawn on top. The dots move as you use the sliders."></canvas>
+
+      <div class="controls">
+        <label class="turn">
+          <span>Turn the camera <output id="turn-out">0.0°</output></span>
+          <input type="range" id="turn" min="-1.5" max="1.5" step="0.05" value="0">
+        </label>
+        <label class="speed">
+          <span>Drive faster <output id="speed-out">0 km/h</output></span>
+          <input type="range" id="speed" min="0" max="130" step="1" value="0">
+        </label>
+        <p class="verdict" id="verdict" aria-live="polite"></p>
+      </div>
+
+      <div class="lenses">
+        <figure><canvas id="left"></canvas><figcaption>Trees on the left, enlarged</figcaption></figure>
+        <figure><canvas id="right"></canvas><figcaption>Pole on the right, enlarged</figcaption></figure>
+      </div>
+      <div class="colour" role="group" aria-label="Dot colours">
+        <button data-colour="distance" aria-pressed="true">Colour by distance</button>
+        <button data-colour="time" aria-pressed="false">Colour by when it was measured</button>
+        <span id="legend"></span>
+      </div>
+    </div>
+  </section>
+
   <section>
     <h2>Why speed looks like damage</h2>
     <p class="lead">The lidar spins, so it doesn't see everything at once. It passes the left edge of the picture about 11 thousandths of a second before the photo and the right edge about 11 after. The car moves in between, so the dots slide the same way on both sides. A camera turned sideways does exactly that too.</p>
@@ -167,49 +222,12 @@
     <svg id="kerb" class="closeup" role="img" aria-label="Close-up of a kerb on a real road. Rows of laser dots lie on the pavement just behind the edge, and move further from it with the switch"></svg>
     <p class="verdict" id="kerb-says" aria-live="polite"></p>
     <p class="note">With that one step switched off, this road stays quiet. I don't count that as a fix yet: I found it by looking at a test drive, so it has to prove itself on new roads. On the other road, an old street with houses and parked cars close by, I haven't found the cause. My first version had been quiet there.</p>
+    <p class="lead">Nobody can write down by hand everything there is to see in a street. That's when I let a network learn it: <a href="#live">the one at the top</a>.</p>
   </section>
 
-  <section class="wide" id="live">
-    <h2>Then a network learned the job</h2>
-    <p class="lead">Nobody can write down by hand everything there is to see in a street. So I let a small network learn it, from photos that nobody labelled. It runs here, in your browser. Knock the camera and see what it says.</p>
-    <canvas id="live-view" role="img" aria-label="Two cyclists wait in front of the car. Laser dots are drawn on the photo and move with the sliders. A white line from each patch of dots shows where the network wants them."></canvas>
-    <div class="controls live">
-      <label class="turn"><span>Left or right <output id="live-side-out">0.0°</output></span><input type="range" id="live-side" min="-3" max="3" step="0.05" value="2"><svg id="live-side-says" class="says" aria-hidden="true"></svg></label>
-      <label class="turn"><span>Up or down <output id="live-level-out">0.0°</output></span><input type="range" id="live-level" min="-3" max="3" step="0.05" value="0"><svg id="live-level-says" class="says" aria-hidden="true"></svg></label>
-      <label class="turn"><span>Tilt <output id="live-tilt-out">0.0°</output></span><input type="range" id="live-tilt" min="-3" max="3" step="0.05" value="0"><svg id="live-tilt-says" class="says" aria-hidden="true"></svg></label>
-    </div>
-    <p class="verdict" id="live-verdict" aria-live="polite">Waking up the network…</p>
-    <div class="switch">
-      <button id="live-fix" disabled>Let it put the dots back</button>
-      <button id="live-knock">Knock it at random</button>
-      <button id="live-cover" aria-pressed="false">Cover the lens</button>
-    </div>
-    <p class="note">Every white line is one patch's vote: from where its dots are to where it wants them. The more a vote weighs, the brighter the line. <span id="live-time"></span></p>
-  </section>
-
-  <section>
-    <h2>The first network cheated</h2>
-    <p class="lead">It did well in every test I had. Then I covered the lens. Nobody can know how far a camera is turned from a black photo. The first network still read almost half of every turn up or down.</p>
-    <div class="caught">
-      <figure><h3>The first network</h3><svg id="black-first" role="img" aria-label="What the first network answers with a black photo, against the true turn. The answers rise with the truth, in a narrow band."></svg><figcaption id="black-first-says"></figcaption></figure>
-      <figure><h3>The one you just tried</h3><svg id="black-now" role="img" aria-label="What the new network answers with a black photo, against the true turn. The answers fall a little as the truth rises, in a band that is wider than the whole chart."></svg><figcaption id="black-now-says"></figcaption></figure>
-    </div>
-    <p class="lead">For practice I had turned the dots, because that is easier than turning the photo. The right answer is the same. But a lidar measures in rings, and the rings are level on every road. Now they were turned too, so the network learned to read a part of the answer off the rings, without the photo.</p>
-    <p class="lead">With a clean lens it still worked. But in a real car the rings always look level. So with mud on the lens it said “all is well”, and was sure of it. A warning light must never do that. I turned the photo instead, and trained again.</p>
-  </section>
-
-  <section class="wide" id="third" hidden>
-    <h2>Nineteen roads that none of them had seen</h2>
-    <p class="lead" id="third-lead"></p>
-    <div class="versus">
-      <figure><h3>Nothing is wrong. How often does the light come on?</h3><svg id="third-false" role="img" aria-label="False alarms in ten minutes for each of the four versions, with their ranges"></svg></figure>
-      <figure><h3>The camera is half a degree out. How many checks notice?</h3><svg id="third-half" role="img" aria-label="Share of checks that notice half a degree for each of the four versions, with their ranges"></svg></figure>
-    </div>
-    <p class="note" id="third-note"></p>
-  </section>
 </main>
 
-<footer>Simulated streets: <a href="https://carla.org">CARLA</a> 0.9.16, whose towns are shared under CC-BY. Photos and laser data of the real roads, from the opening scene to the kerb: KITTI dataset, © Karlsruhe Institute of Technology and Toyota Technological Institute at Chicago, <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>. Changed: dots added and moved, motion removed and re-created.</footer>
+<footer>Simulated streets: <a href="https://carla.org">CARLA</a> 0.9.16, whose towns are shared under CC-BY. Photos and laser data of the real roads, on this whole page: KITTI dataset, © Karlsruhe Institute of Technology and Toyota Technological Institute at Chicago, <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>. Changed: dots added and moved, motion removed and re-created.</footer>
 
 <script src="app.js" type="module"></script>
 <script src="sweep.js" type="module"></script>

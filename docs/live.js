@@ -43,7 +43,7 @@ async function start() {
   }
 
   function draw() {
-    const narrow = view.clientWidth < 620, [x0, y0, w, h] = narrow ? [640, 80, 400, 270] : [420, 62, 650, 290], R = turn(knock());
+    const narrow = view.clientWidth < 620, [x0, y0, w, h] = narrow ? [640, 80, 400, 270] : [360, 62, 760, 290], R = turn(knock());
     view.style.aspectRatio = `${w} / ${h}`;
     const width = Math.round(view.clientWidth * Math.min(devicePixelRatio, 2));
     if (view.width !== width) { view.width = width; view.height = Math.round((width * h) / w); }

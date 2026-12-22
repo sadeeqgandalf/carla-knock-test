@@ -987,12 +987,14 @@ def main():
         else:
             news = "The third blind test has been planned, and is not finished. Until then: [the first two](results/README.md).\n"
         fill(ROOT / "README.md", {"last": news, "lasttable": f"<details>\n<summary>Every number, with its range</summary>\n\n{last_tables['main']}\n{notes(last)}\n</details>\n" if last else "", "short": short, "new": overlap(), "big": price, "cone": cone, "causes": causes(speed, wall, place_count, vote, away)})
-        story = "My monitor is there to warn when the camera gets knocked. It cried wolf, and a simulator showed me why."
+        headline, story = "", "It cried wolf, and a simulator showed me why."
         if last:
-            story += f" On {len(last['drives'])} recorded drives that nobody had looked at, my first version raised <b>{rates['old']}</b> false alarms in ten minutes, the repaired one <b>{rates['repaired']}</b>. A small network that learned the same job raised <b>{rates['network']}</b>. <a href=\"#live\">Try it further down.</a>"
+            story += f" On {len(last['drives'])} recorded drives that nobody had looked at, my first version raised <b>{rates['old']}</b> false alarms in ten minutes, the repaired one <b>{rates['repaired']}</b>."
+            headline = (f"  <p>On {len(last['drives'])} real roads that nobody had looked at before, it raised <b>{net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'}</b> in {net_false['minutes']:.0f} minutes on watch, "
+                        f"and noticed <b>{100 * net_half['part'] / net_half['whole']:.0f}%</b> of the half-degree turns that put the average dot 5 pixels off or more. <a href=\"#third\">How sure that is</a></p>\n")
         else:
             story += f" On ten real roads it had never seen, false alarms went from <b>{alarms['old']}</b> to <b>{alarms['final']}</b>, and wrong readings from <b>{misread['old']}</b> of checks to <b>{misread['final']}</b>."
-        fill(ROOT / "docs/index.html", {"result": f'  <p class="result">{story}</p>\n'})
+        fill(ROOT / "docs/index.html", {"headline": headline, "facts": f'    <p class="note">{facts}</p>\n' if net else "", "result": f'    <p class="result">{story}</p>\n'})
     print((RESULTS / "README.md").read_text())
 
 
