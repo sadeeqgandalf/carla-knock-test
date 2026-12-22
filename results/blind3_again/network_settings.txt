@@ -1,0 +1,1 @@
+--net net/knock.int8.onnx --sweep cw --min-travel 1 --measure dots

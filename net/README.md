@@ -3,7 +3,7 @@
 A camera and a lidar look at the same street. This network says how far the camera has been turned since the two were last lined up, and how sure it is of that. The car then adds up 25 answers and decides whether to switch on a warning light.
 
 <!-- begin facts -->
-1.1 million weights, 80 minutes of practice on a laptop's graphics chip, 7,267 photos, and nobody labelled one of them. In the car it is a file of 1.3 MB. On two threads of the laptop's processor one photo takes 51 ms, and the next one comes after 100.
+1.1 million weights, 80 minutes of practice on a laptop's graphics chip, 7,267 photos, and nobody labelled one of them. In the car it is a file of 1.2 MB. On two threads of the laptop's processor one photo takes 51 ms, and the next one comes after 100.
 <!-- end facts -->
 
 ![One photo on its way through the network](../docs/network.jpg)
@@ -213,11 +213,11 @@ There is no Python in the car. The network goes into an ONNX file, its numbers s
 <!-- begin car -->
 |  | 32 bits | 8 bits |
 |---|---|---|
-| Size | 4.6 MB | 1.3 MB |
+| Size | 4.5 MB | 1.2 MB |
 | The network for one photo, typical | 37 ms | 34 ms |
 | The slowest in a hundred | 44 ms | 40 ms |
-| Away from PyTorch's answer, typical (2011_09_26 0106, 59 photos) | 0.000° | 0.016° |
-| Away from PyTorch's answer, typical (2011_09_29 0004, 104 photos) | 0.001° | 0.020° |
+| Away from PyTorch's answer, typical (2011_09_26 0106, 59 photos) | 0.000° | 0.018° |
+| Away from PyTorch's answer, typical (2011_09_29 0004, 104 photos) | 0.001° | 0.025° |
 <!-- end car -->
 
 ### The same file, another answer
@@ -231,7 +231,9 @@ Then I tried the file on another processor. My laptop has special instructions f
 | weights in 7 bits | 0.03°, its give or take by 2% | 0.03°, its give or take by 2% | 0.03°, its give or take by 2% |
 <!-- end processors -->
 
-The cure is to use only 7 of the 8 bits of every weight. It costs nothing I could measure. The processors without VNNI are emulated with QEMU, and [a test](../monitor/tests/test_same_answers.cpp) compares the answers with PyTorch's on every machine that builds the program. [processors.py](processors.py)
+The cure is to use only 7 of the 8 bits of every weight. The processors without VNNI are emulated with QEMU, and [a test](../monitor/tests/test_same_answers.cpp) compares the answers with PyTorch's on every machine that builds the program. [processors.py](processors.py)
+
+<!-- begin again -->The tested file still had all 8 bits, so I let the new one drive the 19 blind roads as well. A check reads 0.007° differently, 0.05° at most, and of the half-degree turns that matter it notices 87% instead of 86%. But it raises 3 false alarms instead of 2. On one road 2 checks went from 4.98 and 4.96 pixels to 5.04 and 5.05, just over the bar of 5, and the network in 32 bits reads 4.97 and 4.99. So the 3 is as true as the 2: next to a limit a hair decides, and that's what the ranges are for.<!-- end again -->
 
 ### Mud on the lens
 
@@ -245,9 +247,13 @@ If mud covers the lens, the network says "not turned, give or take a lot". That 
 
 ## What I'd do next
 
-- **Other cars first.** Everything here is one car in one city by day. I'd want to know how badly it does on [nuScenes](https://www.nuscenes.org/), with rain, night, and a lidar with half as many lasers.
+KITTI has no road left that I haven't looked at. So another car comes first, because without new roads none of the other ideas can be tested.
+
+- **Another car first.** Everything here is one car in one city by day. The next blind test has to be on [nuScenes](https://www.nuscenes.org/) or [Argoverse 2](https://www.argoverse.org/av2.html), with rain, night, and other lidars.
+- **Both have to say so.** Rules and network never failed at the same check.
+- **Wait a little longer.** A knock stays, and a false alarm passes. <!-- begin wait -->On the 19 blind roads, 9 bad checks in a row instead of 2 would have silenced every false alarm, of the rules and of the network. Of the 41 knocks by one degree that had the time for it, both would still have caught all of them, 10 seconds later.<!-- end wait -->
+- **The whole photo.** The network sees every photo at half its size, the rules see all of it. If it is timid because it doubts, that's where I'd start.
 - **A camera that slid.** A turn moves all dots alike, a slide moves the near ones most. The votes could tell the two apart, but practice would need both.
-- **The loss as it is in the book**, from the start.
 - **The time on a car's own computer.** So far it's from a laptop.
 
 ## Do it again

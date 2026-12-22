@@ -26,6 +26,8 @@ I ran four versions on 19 recorded drives from [KITTI](https://www.cvlibs.net/da
 **Do the repaired rules cry wolf less often than my first version?** Yes. On the same roads the first version raised 5.8 more false alarms in ten minutes (3.4 to 9.6).
 
 **Is the network better than the repaired rules?** No. Both raised 2 false alarms in 47 minutes on watch, on different roads. It notices fewer turns of half a degree: 8 fewer of 100 (4 to 12).
+
+The network's file in this repository is newer than the one in the test, because the tested one gives other answers on older processors. On the same 19 roads the newer one raises 3 false alarms instead of 2, and notices 87% of the half-degree turns that matter. [Why it changed](net/README.md#the-same-file-another-answer)
 <!-- end last -->
 
 <!-- begin lasttable -->

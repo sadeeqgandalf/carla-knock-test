@@ -31,6 +31,8 @@ SECOND = {"folder": RESULTS / "blind2", "drives": "blind_drives_2.txt", "version
 # Four versions, counted in minutes on watch, every number with a range. Planned in knock/third_test.md, rehearsed on the drives of the second test.
 THIRD = {"folder": RESULTS / "blind3", "drives": "blind_drives_3.txt", "versions": ("old", "final", "repaired", "network")}
 REHEARSAL = {**THIRD, "folder": RESULTS / "rehearsal", "drives": "blind_drives_2.txt"}
+# The same roads once more, after the test, with the network's file as it is in this repository: its weights use 7 of their 8 bits.
+AGAIN = {**THIRD, "folder": RESULTS / "blind3_again", "versions": ("network",)}
 # The three times the network practised. The last one drives the car.
 RUNS = {"first": "1. the dots turned", "second": "2. the photo turned", "third": "3. and practice like the job"}
 CHECK_S, HOPS, WINDOW = 1.5, 5, 25  # one check is 5 scenes, 3 frames apart, at 10 frames a second. It looks at the last 25, so 5 checks in a row share scenes
@@ -511,7 +513,9 @@ def moved(test):
         if any(judge(v, r, d, 5)[k] != int(r[k] > 0) for d in drives for r in w[d] for k in ("exceeds", "unsure")):
             raise SystemExit(f"{v}: the light rebuilt here is not the light of the test")
     size = lambda r, which, d: dots_off([r[f"{which}_r{a}"] for a in "xyz"], lenses[d[:10]]) / unit(d)
+    dot = lambda v, r, d: [99 if r["lost"] else round(r["dots_px"] / unit(d), 3), int(bool(r["lost"] or backed[v](r)))]          # pixels off, and whether the program would let it count
     pairs = [(size(r, "cor", d), size(n, "cor", d)) for (d, r), (_, n) in zip(turned["repaired"], turned["network"]) if size(r, "inj", d) >= 5]
+    (ROOT / "docs/data/checks.json").write_text(json.dumps({"roads": [{v: [dot(v, r, d) for r in watch[v][d]] for v in watch} for d in drives], "turned": [[round(x, 3) for x in p] for p in pairs]}, separators=(",", ":")) + "\n")
     out = {}
     for bar in bars:
         both = {d: [{"exceeds": int(judge("repaired", r, d, bar)["exceeds"] and judge("network", n, d, bar)["exceeds"])} for r, n in zip(watch["repaired"][d], watch["network"][d])] for d in drives}
@@ -534,6 +538,15 @@ def moved(test):
     shown = table(["The bar", "repaired rules", "network", "both have to say so"], [[f"**{b} pixels**, as tested" if b == 5 else f"{b} pixels", *(say(out[b][k]) for k in ("repaired", "network", "both"))] for b in bars])
     facts = {"bars": {str(b): o for b, o in out.items()}, "wrong": {v: len(q) for v, q in wrong.items()}, "together": len(wrong["repaired"] & wrong["network"]), "checks": sum(len(w) for w in watch["network"].values()), "reads": {k: round(x, 1) for k, x in reads.items()}, "turns": len(pairs)}
     lower, tested = out[4.5], out[5]
+    calm = next(n for n in range(2, 30) if not any(lights(w[d], n)[0] for w in watch.values() for d in drives))          # so many bad checks in a row, and no false alarm is left
+    after = {v: {n: [] for n in (2, calm)} for v in watch}
+    for f in sorted((test["folder"] / "repaired/knock1").glob("*.csv")):                                                 # knocked by a degree, 30 seconds into every minute
+        for v in watch:
+            q, middle = rows(test["folder"] / v / "knock1" / f.name), 60 * int(f.stem[-2:]) + 30
+            if count(q, lambda r: r["time_s"] > middle) >= calm + 3:                                                     # some roads end, or the car stops, before so many checks fit
+                for n in after[v]:
+                    after[v][n].append(next((q[i]["time_s"] - middle for i in lights(q, n)[0] if q[i]["time_s"] > middle), None))
+    facts["wait"] = {"checks": calm, "knocks": len(after["repaired"][calm]), "found": {v: count(o[calm], lambda x: x is not None) for v, o in after.items()}, "later_s": round(max(median([x for x in o[calm] if x]) - median([x for x in o[2] if x]) for o in after.values()), 1)}
     said = (f"**It reads a small turn a little too small.** Of half a degree it sees {reads['up or down']:.0f}% when the camera turns up or down, {reads['sideways']:.0f}% when it turns sideways, and {reads['tilt']:.0f}% of a tilt. So a turn just over the bar comes out just under it. "
             f"The rules noticed {len(near)} turns that the network missed, and it read {sum(n >= 4 for n in near)} of those as 4 to 5 pixels.\n\n"
             f"**Lowering the bar doesn't rescue it.** At 4.5 pixels it notices {100 * lower['network'][1]:.0f}%, almost as many as the rules, but then it raises {lower['network'][0]} false alarms instead of {tested['network'][0]}.\n\n![False alarms against turns noticed, with the bar at seven heights](../docs/bar.svg)\n\n"
@@ -542,6 +555,13 @@ def moved(test):
             f"On the motorway everything runs along the road, so nothing tells the rules that the camera has turned sideways. The network got every check there right. Between hedges in glaring sun it was the other way round. "
             f"If the light needed both of them, it would have stayed off on {'all' if not tested['both'][0] else 'most of the'} 19 roads, and with the bar at 4.5 pixels it would still notice {100 * lower['both'][1]:.0f}%. But I saw that after reading the results. So it's an idea for the next test, not a result of this one, and none against {tested['repaired'][0]} is too few to tell apart anyway.\n")
     return facts, shown, said
+
+
+def waiting(o):
+    if len(set(o["found"].values())) > 1:
+        raise SystemExit("waiting(): rules and network differ now, so the sentence has to")
+    return (f"On the 19 blind roads, {o['checks']} bad checks in a row instead of 2 would have silenced every false alarm, of the rules and of the network. "
+            f"Of the {o['knocks']} knocks by one degree that had the time for it, both would still have caught {'all of them' if o['found']['network'] == o['knocks'] else o['found']['network']}, {o['later_s']:.0f} seconds later.")
 
 
 def by_the_book(turn, margin, flat=False):
@@ -630,6 +650,46 @@ def promise(test):
     text += f"\n\nA whole check, {both['stretch']} times as wide as it says: **{100 * one['part'] / one['whole']:.0f}** of 100 ({100 * one['low']:.0f} to {100 * one['high']:.0f}), and {100 * was['part'] / was['whole']:.0f} as it is. "
     text += "Still too sure." if one["high"] < 0.68 else "More modest than it has to be." if one["low"] > 0.68 else "So that number held too."
     return text + " In brackets: the 95% range.\n"
+
+
+def again(test, now):
+    """The tested network file was replaced afterwards, see net/processors.py. All roads once more with the new one, check by check: what has changed?"""
+    drives = (ROOT / "knock" / test["drives"]).read_text().split()
+    if not all((now["folder"] / f"network/{d}.csv").exists() for d in drives):
+        return None, ""
+    lenses, apart_deg, moved_over, before, after = json.loads((test["folder"] / "lenses.json").read_text()), [], {}, {}, {}
+    for d in drives:
+        one, two = rows(test["folder"] / f"network/{d}.csv"), rows(now["folder"] / f"network/{d}.csv")
+        apart_deg += [math.dist(*([r[f"err_r{a}"] for a in "xyz"] for r in q)) for q in zip(one, two)]
+        before[d], after[d] = len(lights(one)[0]), len(lights(two)[0])
+        if before[d] != after[d]:
+            full = rows(now["folder"] / f"32bits/{d}.csv")
+            moved_over[d] = [[round(r["dots_px"], 2) for r in q] for q in zip(one, two, full) if q[0]["exceeds"] != q[1]["exceeds"]]
+    limit = lambda d: math.radians(ALARM) * lenses[d[:10]]["f"]
+    turns = lambda folder: [(r["exceeds"] > 0) for d in drives for f in sorted((folder / "network/errors").glob(f"{d}_*.csv")) for r in rows(f) if r["injected_deg"] == 0.5 and dots_off([r[f"inj_r{a}"] for a in "xyz"], lenses[d[:10]]) >= limit(d)]
+    half = [100 * sum(q) / len(q) for q in (turns(test["folder"]), turns(now["folder"]))]
+    apart_deg.sort()
+    out = {"roads": len(drives), "checks": len(apart_deg), "typical_deg": round(median(apart_deg), 4), "most_deg": round(apart_deg[-1], 3), "alarms": [sum(before.values()), sum(after.values())], "half": [round(x, 1) for x in half], "moved_over": moved_over}
+    text = (f"The tested file still had all 8 bits, so I let the new one drive the {len(drives)} blind roads as well. A check reads {out['typical_deg']:.3f}° differently, {out['most_deg']:.2f}° at most, and of the half-degree turns that matter it notices {half[1]:.0f}% instead of {half[0]:.0f}%. ")
+    first, second = out["alarms"]
+    if first == second and not moved_over:
+        return out, text + f"It raises the same {second} false alarms."
+    if len(moved_over) != 1 or second != first + 1:
+        raise SystemExit(f"again(): the sentences below are about one road and one more alarm, not {out}")
+    (road, q), = moved_over.items()
+    said = lambda k: " and ".join(f"{x[k]:.2f}" for x in q)
+    return out, text + (f"But it raises {second} false alarms instead of {first}. On one road {len(q)} checks went from {said(0)} pixels to {said(1)}, just over the bar of 5, and the network in 32 bits reads {said(2)}. "
+                        f"So the {second} is as true as the {first}: next to a limit a hair decides, and that's what the ranges are for.")
+
+
+def newer(o, where):
+    """The numbers of the test belong to the file that was tested. Whoever takes the one from this repository has to know what that one does."""
+    if not o:
+        return ""
+    first, second = o["alarms"]
+    than = "" if first == second else f" instead of {first}"
+    return (f"The network's file in this repository is newer than the one in the test, because the tested one gives other answers on older processors. On the same {o['roads']} roads the newer one raises {second} false alarms{than}, "
+            f"and notices {o['half'][1]:.0f}% of the half-degree turns that matter. [Why it changed]({where}#the-same-file-another-answer)\n")
 
 
 def cautious(test, out):
@@ -955,7 +1015,20 @@ def worth():
     rule = {n: math.sqrt(known ** 2 + (new ** 2 - known ** 2) * 27 / n) for n in (7, 14, 27, 54, 108)}       # what is left on known roads stays, the rest shrinks with 1/roads
     cell = lambda n, k: f"{at[n][k]['off']:.2f}°" if len(at.get(n, [])) > k else ""
     out = {"new": round(new, 3), "known": round(known, 3), "rule": {n: round(v, 3) for n, v in rule.items()}, "runs": {n: [[round(x["off"], 3), round(x["practised"], 3)] for x in q] for n, q in at.items()}}
-    return out, table(["Practised on", "the rule says", "first random start", "second random start"], [[f"{n} roads", f"{v:.2f}°" if n != 27 else "", cell(n, 0), cell(n, 1)] for n, v in rule.items()])
+    shown = table(["Practised on", "the rule says", "first random start", "second random start"], [[f"{n} roads", f"{v:.2f}°" if n != 27 else "", cell(n, 0), cell(n, 1)] for n, v in rule.items()])
+    if min(len(q) for q in at.values()) < 2:
+        return out, shown
+    came = lambda n: " and ".join(f"{x['off']:.2f}°" for x in at[n])
+    axis = lambda n, k: sum(x["axes"][k] for x in at[n]) / len(at[n])          # up or down, sideways, tilt
+    longer = [json.loads((RESULTS / f"net/practice_{r}.json").read_text())["steps"][-1] for r in ("second", "third")]
+    out |= {"sideways": {n: round(axis(n, 1), 3) for n in at}, "tilt": {n: round(axis(n, 2), 3) for n in at}, "longer": [round(x["off"], 3) for x in longer]}
+    worst = max(x["off"] for n in (7, 14) for x in at[n])
+    if worst >= rule[14]:
+        raise SystemExit("worth(): the sentences below say that the rule was wrong, and these numbers don't")
+    return out, shown + (f"\n**The rule was wrong.** For 14 roads it said {rule[14]:.2f}°, and the two runs came out at {came(14)}. For 7 roads it said {rule[7]:.2f}°, and it was {came(7)}. So the network does nearly as well with a quarter of the roads. "
+        f"I had taken the whole difference between new roads and known ones for a lack of roads. Most of it is something else, and more roads like these won't remove it.\n\n"
+        f"There is an effect, but the total hides it. Sideways, where a turn moves the dots most, it's off by {axis(7, 1):.3f}° with 7 roads, {axis(14, 1):.3f}° with 14 and {axis(27, 1):.3f}° with 27. The total is mostly tilt, the angle it finds hardest, and there it's {axis(7, 2):.2f}°, {axis(14, 2):.2f}° and {axis(27, 2):.2f}°.\n\n"
+        f"So I wouldn't send a driver out for more roads of this kind. Practising 40 minutes longer on the same ones helped more: {longer[0]['off']:.2f}° became {longer[1]['off']:.2f}°.\n")
 
 
 def reading(c):
@@ -1052,6 +1125,7 @@ def main():
         net["worth"], worth_table = worth()
     if last:
         last["moved"], moved_table, moved_said = moved(THIRD)
+        last["again"], again_said = again(THIRD, AGAIN)
     (ROOT / "docs/data/results.json").write_text(json.dumps({"speed": speed, "places": place_count, "walls": wall, "agreement": vote, "knocks": knock, "blind": first, "blind2": second, "rehearsal": rehearsed, "blind3": last, "network": net, "big": large, "straight": along,
                                                                "lasers": away and {"drives": away["all"]["drives"], "without": away["no lasers"], "with": away["all"]}}))
 
@@ -1069,7 +1143,7 @@ def main():
         fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "lean": leaning(rehearsed, last), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
                                          "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "ablation": ablation()[1], "worth": worth_table, "clear": cautious(THIRD, last) if last else f"With a clean lens it would change no check: even {rehearsed['together']['stretch']} times as wide, the margin was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5.", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
     if last:
-        text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x), "### With the bar at other heights\n", "Worked out after the results were read. 5 pixels is the height that was tested.\n", moved_table]
+        text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", newer(last["again"], "../net/README.md"), *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x), "### With the bar at other heights\n", "Worked out after the results were read. 5 pixels is the height that was tested.\n", moved_table]
     if rehearsed:
         text += ["## Dress rehearsal for the third test\n", f"The same runs on the ten drives of the second test, to try out the whole machinery. No blind test: these drives had been looked at when the repaired rules and the network were made. {'' if last else ranges}\n", *(x for k in names if k in rehearsed_tables for x in (names[k], rehearsed_tables[k]) if x)]
     if second:
@@ -1112,9 +1186,9 @@ def main():
             whiskers(last, "docs/third.svg")
             rates = {v: f"{last[v]['alarms'][2]['rate']:.1f}" for v in last["versions"]}
             news = (f"I ran four versions on {len(last['drives'])} recorded drives from [KITTI](https://www.cvlibs.net/datasets/kitti/), a public dataset of drives around Karlsruhe, {last['minutes']:.0f} minutes in all. Nobody had looked at these drives before. "
-                    f"First nothing was wrong with the camera, so every alarm is a false one. Then I turned the camera by half a degree, in software, and counted how many checks notice.\n\n![Four versions, one dot each with its range](docs/third.svg)\n\n{verdict(last)}")
+                    f"First nothing was wrong with the camera, so every alarm is a false one. Then I turned the camera by half a degree, in software, and counted how many checks notice.\n\n![Four versions, one dot each with its range](docs/third.svg)\n\n{verdict(last)}\n{newer(last['again'], 'net/README.md')}")
             net_half, net_false, rules_half = last["network"]["half_that_matters"], last["network"]["alarms"][2], last["repaired"]["half_that_matters"]
-            fill(ROOT / "net/README.md", {"blind": f"There it raised {net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'} in {net_false['minutes']:.0f} minutes on watch. It noticed {net_half['part']} of {net_half['whole']} turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).\n", "promise": promise(last), "moved": moved_said, "timid": timid()[1]})
+            fill(ROOT / "net/README.md", {"blind": f"There it raised {net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'} in {net_false['minutes']:.0f} minutes on watch. It noticed {net_half['part']} of {net_half['whole']} turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).\n", "promise": promise(last), "moved": moved_said, "timid": timid()[1], "wait": waiting(last["moved"]["wait"]), "again": again_said})
             fill(ROOT / "knock/third_test.md", {"kept": kept(last)})
             fill(ROOT / "README.md", {"outcome": f"each raised {net_false['events']} false alarms in {net_false['minutes']:.0f} minutes, where my first version raised {last['old']['alarms'][2]['events']}. The rules notice small knocks a little better: {100 * rules_half['part'] / rules_half['whole']:.0f}% of the half-degree turns that matter, against {100 * net_half['part'] / net_half['whole']:.0f}%."})
         else:

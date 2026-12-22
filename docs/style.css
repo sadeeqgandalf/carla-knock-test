@@ -215,6 +215,9 @@ a { color: inherit; }
 
 /* The network, live */
 #live-view { aspect-ratio: 760 / 290; border-radius: 8px; }
+.bar { --own: var(--text); margin-top: 24px; }
+.bar canvas { background: none; }
+.bar input { display: block; margin-top: 4px; }
 .inside { display: block; width: 100%; height: auto; border-radius: 8px; margin-top: 24px; }
 .controls.live { grid-template-columns: repeat(3, 1fr); padding: 20px 0 0; }
 .controls.live .says { display: block; width: 100%; height: 48px; overflow: visible; }

@@ -10,6 +10,8 @@ Written by `tools/summarise.py` from the CSV files in this folder. A window is t
 
 Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. The numbers in brackets are the 95% range: the wider one of what comes out when whole drives are drawn at random again and again, and of the exact range for that few separate tries. A check counts as a second and a half on watch.
 
+The network's file in this repository is newer than the one in the test, because the tested one gives other answers on older processors. On the same 19 roads the newer one raises 3 false alarms instead of 2, and notices 87% of the half-degree turns that matter. [Why it changed](../net/README.md#the-same-file-another-answer)
+
 |  | first version | all six fixes | repaired rules | network |
 |---|---|---|---|---|
 | **Nothing is wrong.** False alarms | **31** in 50 minutes on watch | **2** in 47 minutes on watch | **2** in 47 minutes on watch | **2** in 47 minutes on watch |
