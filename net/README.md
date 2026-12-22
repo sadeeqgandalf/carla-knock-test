@@ -1,0 +1,144 @@
+# The network
+
+A camera and a lidar look at the same street. This network says how far the camera has been turned since the two were last lined up, and how sure it is of that. The car then adds up 25 answers and decides whether to switch on a warning light.
+
+<!-- begin facts -->
+1.1 million weights, 80 minutes of practice on a laptop's graphics chip, 7,267 photos, and nobody labelled one of them. In the car it is a file of 1.3 MB. On two threads of the laptop's processor one photo takes 51 ms, and the next one comes after 100.
+<!-- end facts -->
+
+![One photo on its way through the network](../docs/network.jpg)
+
+*Top: the camera got turned by 2°, so the laser's dots hang beside the two cyclists. The network says how far it turned, and the dots can be put back. Middle: the two eyes give matching things matching colours, a little further right in the dots' picture. Bottom: whose vote counts. The brighter, the more, and mostly the middle of the street. The network had never practised on this road.*
+
+## Labels for free
+
+The camera was fine on all of these roads. So I turn the photo by a random angle and leave the dots where they are, which is just what a knock does. The angle is the label. [pairs.py](pairs.py)
+
+## Four steps, and only three are learned
+
+1. **Look.** One small residual network turns the photo into features, another one the dots.
+2. **Compare.** For every patch of dots: how well does it fit in 196 places around it? One dot product each.
+3. **Vote.** Every patch first looks at its neighbours, across half of the photo, and then says how far its dots have to slide, and how sure it is.
+4. **Add up.** One turn has to explain all 784 votes, and sure votes count more. This is weighted least squares, not learning. The network never has to learn what a rotation is, or how this one car was put together.
+
+[model.py](model.py)
+
+## The loss: wrong costs a lot, unsure costs a little
+
+Each vote is a bell curve with a middle and a width, and pays −log probability of the truth: `error² / 2σ² + log σ`. For a given error the cheapest width is the size of that error, so it pays to be honest. A second loss, cross-entropy over the 196 places, teaches the two eyes to agree. [loss.py](loss.py)
+
+With the plain loss, a patch that starts out wrong learns to say "no idea" and stops learning. So each vote is weighted by its own σ, as in [Seitzer et al., 2022](https://arxiv.org/abs/2203.09168).
+
+## The first one cheated
+
+It did well in every test I had. Then I showed it a black photo, and it still knew almost half of the turn.
+
+![What two networks read off a black photo](../docs/cheat.svg)
+
+I had turned the dots in practice instead of the photo. The label is the same either way. But a lidar's rings are level on every road, and now they turned along, so the network could read a part of the answer off the rings alone.
+
+With a clean lens it still worked, which is why no test had caught it. But in a real car the rings always look level. So with mud on the lens it said "all is well", and was sure of it. A warning light must never do that.
+
+<!-- begin cheat -->
+| What it gets to see | 1. the dots turned | 2. the photo turned | 3. and practice like the job |
+|---|---|---|---|
+| Everything | reads 99% of the turn, says ±0.1° | reads 100% of the turn, says ±0.1° | reads 100% of the turn, says ±0.1° |
+| A black photo | reads 45% of the turn, says ±0.8° | reads 0% of the turn, says ±7.4° | reads 0% of the turn, says ±9.4° |
+| The photo of another road | reads 90% of the turn, says ±0.3° | reads 1% of the turn, says ±7.4° | reads 1% of the turn, says ±9.4° |
+<!-- end cheat -->
+
+The honest network was a little less accurate at first. I kept it all the same, because it says so when it can't see, and trained it further. [cheat.py](cheat.py)
+
+## The exam
+
+Ten whole roads it never practised on, the same checks as the hand-made rules get. "Knocked" means that the average dot is 5 pixels off or more.
+
+<!-- begin exam -->
+| Checks that say “knocked” | 1. the dots turned | 2. the photo turned | 3. and practice like the job |
+|---|---|---|---|
+| Nothing is wrong | 0 of 174 (0%) | 0 of 174 (0%) | 0 of 174 (0%) |
+| Turned 0.5° to the left | 174 of 174 (100%) | 166 of 174 (95%) | 171 of 174 (98%) |
+| Turned 0.5° to the right | 174 of 174 (100%) | 174 of 174 (100%) | 174 of 174 (100%) |
+| Turned 0.5° up | 174 of 174 (100%) | 174 of 174 (100%) | 174 of 174 (100%) |
+| Turned 0.5° down | 174 of 174 (100%) | 166 of 174 (95%) | 168 of 174 (97%) |
+| Turned 1° to the left | 174 of 174 (100%) | 174 of 174 (100%) | 174 of 174 (100%) |
+| Turned 1° to the right | 174 of 174 (100%) | 174 of 174 (100%) | 174 of 174 (100%) |
+| Tilted by 1° | 141 of 174 (81%) | 126 of 174 (72%) | 140 of 174 (80%) |
+| Turned 2° to the left | 174 of 174 (100%) | 174 of 174 (100%) | 174 of 174 (100%) |
+| Turned 2° to the right | 174 of 174 (100%) | 174 of 174 (100%) | 174 of 174 (100%) |
+| Turned 2° up | 174 of 174 (100%) | 174 of 174 (100%) | 174 of 174 (100%) |
+| Turned 2° down | 174 of 174 (100%) | 174 of 174 (100%) | 174 of 174 (100%) |
+| Tilted by 2° | 174 of 174 (100%) | 174 of 174 (100%) | 174 of 174 (100%) |
+<!-- end exam -->
+
+I chose between the networks on these ten roads, so they can't be the final word. That is the [third blind test](../knock/third_test.md), on 19 roads that neither the network nor I had seen. [check.py](check.py)
+
+## Is "give or take 0.1°" true?
+
+A bell curve makes a promise: 68 of 100 true answers lie inside the give or take, and 95 inside twice as much. So I counted.
+
+<!-- begin widths -->
+| Of 100 true answers, so many lie | should be | roads it practised on | new roads | new roads, all widths × 1.35 |
+|---|---|---|---|---|
+| inside its give or take | 68 | 76 | 54 | 69 |
+| inside twice as much | 95 | 97 | 87 | 95 |
+<!-- end widths -->
+
+On roads it had practised on, the network was honest. On new ones it was too sure of itself, because there it makes larger mistakes and doesn't know. One number repairs that. It is found on roads the network never practised on, it stretches every give or take by the same factor, and it changes no answer. With the number found on nine of the ten roads and tried on the tenth, the result is the same. [widths.py](widths.py)
+
+## Into the car
+
+There is no Python in the car. The network goes into an ONNX file, its numbers shrink from 32 bits to 8, and the [C++ monitor](../monitor/src/network.cpp) does the rest: reading the photo, drawing the dots, adding up the votes. [same.py](same.py) then runs a whole drive through both and compares every answer.
+
+<!-- begin car -->
+|  | 32 bits | 8 bits |
+|---|---|---|
+| Size | 4.6 MB | 1.3 MB |
+| The network for one photo, typical | 37 ms | 34 ms |
+| The slowest in a hundred | 44 ms | 40 ms |
+| Away from PyTorch's answer, typical (2011_09_26 0106, 59 photos) | 0.000° | 0.016° |
+| Away from PyTorch's answer, typical (2011_09_29 0004, 104 photos) | 0.001° | 0.020° |
+<!-- end car -->
+
+If mud covers the lens, the network says "not turned, give or take a lot". That must not pass for "all is well". So when an answer could be 5 pixels off by its own account, the check counts as unsure and leaves the light as it was.
+
+## What it can't do
+
+- **It knows one kind of car.** One camera, one lidar, dry roads around Karlsruhe by day. No night, rain or snow.
+- **It reads too little of a tilt**: <!-- begin tilt -->92% of it<!-- end tilt -->.
+- **It only looks for turning.** A camera that slid a few centimetres to the side is not in its practice.
+
+## Do it again
+
+An NVIDIA card with 4 GB is enough.
+
+```bash
+pip install -r net/requirements.txt
+python net/prepare.py --data ~/datasets --out ~/datasets/knock_net                        # photos and dots, once
+python net/train.py --roads ~/datasets/knock_net --out runs/second --minutes 40
+python net/train.py --roads ~/datasets/knock_net --out runs/third --minutes 40 --start runs/second/net.pt --same --view 2 6 2 --batch 32 --rate 1e-3
+python net/widths.py --roads ~/datasets/knock_net --net runs/third/net.pt --out runs/third/honest.pt
+python net/check.py --roads ~/datasets/knock_net --net runs/third/honest.pt --out results/net/exam_third.csv
+python net/cheat.py --roads ~/datasets/knock_net --net runs/third/honest.pt --out results/net/cheat_third.csv
+python net/export.py pack --net runs/third/honest.pt --roads ~/datasets/knock_net --out deploy && python net/export.py shrink --out deploy
+cmake -S monitor -B monitor/build -DCDM_NETWORK=ON && cmake --build monitor/build -j
+monitor/build/cdm network --drive DRIVE $(cat knock/network_settings.txt) --out out.csv
+```
+
+## Read along
+
+Written with two textbooks next to it: *Dive into Deep Learning* by Zhang, Lipton, Li and Smola (first edition, Cambridge) and *Understanding Deep Learning* by Prince. The comments in the code name the pages.
+
+| The question | UDL | D2L | Here |
+|---|---|---|---|
+| How do I turn a question into a loss? | 5.1 to 5.3 | 3.1.3, 4.1.2 | [loss.py](loss.py) |
+| Why does a network of filters suit pictures? | 10.1 to 10.3 | 7.1, 7.2 | [model.py](model.py), the eyes |
+| How do two things get compared? | 12.2 | 11.3 | [model.py](model.py), `compare` |
+| How does it learn? | 6.2, 6.4 | 3.6 | [train.py](train.py) |
+| Has it learned enough, or too much? | 8.2, 9.3 | 3.6.2 | [train.py](train.py), the three runs |
+| Does it know what it doesn't know? | 5.3, 9.3.5 | | [widths.py](widths.py) |
+| Is it any good? | 8.5 | 4.6, 4.7 | [check.py](check.py), [cheat.py](cheat.py) |
+
+## The weights
+
+[knock.int8.onnx](knock.int8.onnx) learned from the [KITTI dataset](https://www.cvlibs.net/datasets/kitti/), © Karlsruhe Institute of Technology and Toyota Technological Institute at Chicago, [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). So the weights are for non-commercial use only, under the same licence. The code is MIT.

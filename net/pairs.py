@@ -5,7 +5,7 @@ The camera was fine on these roads, so we turn the photo ourselves by a random a
 It has to be the photo. A knocked camera takes a different photo, and the car goes on drawing the dots where they
 always were. Our first network practised with turned dots, which is just as easy and gives the same labels. But then
 the lidar's rings turn along, and that never happens in a car. Shown a black photo, that network still read 45% of an
-up-down knock and 41% of a tilt off the rings. (D2L 4.7 is about this: practice that differs from the job. It opens
+up-down knock and 42% of a tilt off the rings. (D2L 4.7 is about this: practice that differs from the job. It opens
 with a bank whose model judges people by their shoes.)
 
 The whole scene, photo and dots together, is also seen through a window turned a little at random. So the horizon is

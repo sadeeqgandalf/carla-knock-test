@@ -1,0 +1,7 @@
+# To practise, check and export. The C++ program in the car needs none of this.
+torch>=2.6
+numpy
+pillow
+onnx
+onnxscript
+onnxruntime

@@ -2,7 +2,7 @@
 """Step 8. Does the C++ program in the car say the same as PyTorch in the office?
 
     monitor/build/cdm network --drive DRIVE --net DEPLOY/net.int8.onnx --sweep cw --min-travel 1 --out checks.csv --photos photos.csv
-    python net/same.py --drive DRIVE --net RUN/net.pt --photos photos.csv
+    python net/same.py --drive DRIVE --net RUN/honest.pt --photos photos.csv
 
 Everything is compared at once: reading and halving the photo, moving and drawing the dots, the network, and adding up.
 A difference anywhere shows here, and the first time single answers were 0.1 degrees apart. Two reasons, both in the
@@ -12,6 +12,7 @@ an answer by 0.08 degrees. In 32 bits the two agree to a thousandth of a degree.
 """
 import argparse
 import csv
+import json
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +53,9 @@ if __name__ == "__main__":
     a.add_argument("--photos", type=Path, required=True)
     a.add_argument("--knock", type=lambda s: tuple(map(float, s.split(","))), default=(0, 0, 0), help="as given to cdm network")
     a.add_argument("--knock-frame", type=int, default=0)
+    a.add_argument("--out", type=Path, help="a JSON file; the result goes in under this drive and this name")
+    a.add_argument("--name", default="int8")
+    a.add_argument("--file", type=Path, help="the file the car ran; its size is noted too")
     a = a.parse_args()
     net = Net().cuda().eval()
     net.load_state_dict(torch.load(a.net, weights_only=True))
@@ -67,5 +71,13 @@ if __name__ == "__main__":
             office_known.append(k.diagonal(dim1=1, dim2=2).cpu().numpy())
     office, office_known = np.concatenate(office), np.concatenate(office_known)
     off, unsure = np.linalg.norm(car - office, axis=1), np.linalg.norm(1 / np.sqrt(office_known), axis=1)
+    if a.out:
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        every = json.loads(a.out.read_text()) if a.out.exists() else {"drives": {}}
+        every["drives"].setdefault(a.drive.name.removesuffix("_sync"), {})[a.name] = {"photos": len(rows), "typical_deg": round(float(np.median(off)), 5), "nine_in_ten_deg": round(float(np.quantile(off, 0.9)), 5),
+                                                                            "most_deg": round(float(off.max()), 5), "give_or_take_deg": round(float(np.median(unsure)), 3)}
+        if a.file:
+            every.setdefault("bytes", {})[a.name] = a.file.stat().st_size
+        a.out.write_text(json.dumps(every, indent=1, sort_keys=True) + "\n")
     print(f"{len(rows)} photos. Between the car and the office: typically {np.median(off):.4f} deg, nine in ten under {np.quantile(off, 0.9):.4f}, never more than {off.max():.4f}. "
           f"The network itself says give or take {np.median(unsure):.2f}. How sure it is differs by {100 * np.median(np.abs(car_known / office_known - 1)):.1f}%.")

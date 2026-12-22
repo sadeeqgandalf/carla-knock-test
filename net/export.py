@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Step 7. Out of PyTorch, into the car.
 
-    python net/export.py pack   --net RUN/net.pt --roads ~/datasets/knock_net --out DEPLOY     network -> net.onnx, and some examples
+    python net/export.py pack   --net RUN/honest.pt --roads ~/datasets/knock_net --out DEPLOY     network -> net.onnx, and some examples
     python net/export.py shrink --out DEPLOY                                                    net.onnx -> net.int8.onnx
     python net/export.py time   --out DEPLOY --threads 1 2 4                                    how long does one photo take?
 

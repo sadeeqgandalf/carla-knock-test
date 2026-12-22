@@ -1,0 +1,40 @@
+{
+ "bytes": {
+  "float": 4585291,
+  "int8": 1298012
+ },
+ "drives": {
+  "2011_09_26_drive_0106": {
+   "float": {
+    "give_or_take_deg": 0.245,
+    "most_deg": 0.00219,
+    "nine_in_ten_deg": 0.0011,
+    "photos": 59,
+    "typical_deg": 0.00044
+   },
+   "int8": {
+    "give_or_take_deg": 0.245,
+    "most_deg": 0.059,
+    "nine_in_ten_deg": 0.02839,
+    "photos": 59,
+    "typical_deg": 0.01576
+   }
+  },
+  "2011_09_29_drive_0004": {
+   "float": {
+    "give_or_take_deg": 0.288,
+    "most_deg": 0.00249,
+    "nine_in_ten_deg": 0.00146,
+    "photos": 104,
+    "typical_deg": 0.00062
+   },
+   "int8": {
+    "give_or_take_deg": 0.288,
+    "most_deg": 0.10689,
+    "nine_in_ten_deg": 0.0489,
+    "photos": 104,
+    "typical_deg": 0.01961
+   }
+  }
+ }
+}

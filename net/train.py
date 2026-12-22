@@ -16,6 +16,7 @@ the last thousand or so versions of the weights instead of the very last one (UD
 The second one was honest, but had not finished learning: 0.22 degrees off even on roads it had practised on. That is bias,
 UDL 8.2 again, or underfitting, D2L 3.6.2. Its examples had been harder than the job: up to 60% of the dots missing, photos
 out of focus. So the third run goes on where the second stopped, with examples like the ones it will meet in the car.
+What it says about its own errors is put right afterwards: widths.py.
 """
 import argparse
 import copy
