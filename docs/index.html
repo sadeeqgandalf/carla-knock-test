@@ -14,7 +14,7 @@
   <h1>Is the camera knocked, or is the car just fast?</h1>
   <p>Each dot is a laser measurement drawn on the camera's photo. When both sensors line up, the dots sit on the things they hit. Try each slider.</p>
 <!-- begin result -->
-  <p class="result">The monitor used to raise a false alarm on <b>7 of 15</b> real drives. After what a simulator taught me, on <b>4 of 15</b>.</p>
+  <p class="result">My monitor is there to warn when the camera gets knocked. It cried wolf, and a simulator showed me why. On ten real roads it had never seen, false alarms went from <b>4</b> to <b>2</b>, and wrong readings from <b>19%</b> of checks to <b>4%</b>.</p>
 <!-- end result -->
 </header>
 
@@ -143,7 +143,7 @@
     </div>
     <div class="rail" id="rail" data-at="hit">
       <svg id="rail-side" role="img" aria-label="Side view, not to scale. The laser sits above the point the scan is measured from. One beam hits a guardrail just under its top edge. The next passes over it and lands on the grass behind. A line from the scan's origin to that spot on the grass crosses the rail below the first beam."></svg>
-      <svg id="rail-photo" role="img" aria-label="Close-up of a guardrail on a real road, with laser dots along its top edge that move with the switch"></svg>
+      <svg id="rail-photo" class="closeup" role="img" aria-label="Close-up of a guardrail on a real road, with laser dots along its top edge that move with the switch"></svg>
     </div>
     <p class="verdict" id="rail-says" aria-live="polite"></p>
     <p class="note" id="rail-note"></p>
@@ -157,10 +157,20 @@
     <p class="lead">A monitor that never speaks up would pass that test too. So I checked every stretch of the same roads again with the camera turned. Now every square should be orange.</p>
     <div id="noticed"></div>
     <p class="note" id="noticed-note"></p>
+
+    <h3>What still fools it</h3>
+    <p class="lead">The alarm still went off by mistake on <span id="still"></span> of the ten roads. On one of them it is my own fix that fails: along a kerb, going half-way is wrong. The dots should mark the edge, where the pavement turns dark.</p>
+    <div class="switch" id="kerb-switch" role="group" aria-label="Where to put the dots">
+      <button data-at="hit" aria-pressed="true">Last ring that hit</button>
+      <button data-at="laser" aria-pressed="false">Half-way, as the monitor does it</button>
+    </div>
+    <svg id="kerb" class="closeup" role="img" aria-label="Close-up of a kerb on a real road. Rows of laser dots lie on the pavement just behind the edge, and move further from it with the switch"></svg>
+    <p class="verdict" id="kerb-says" aria-live="polite"></p>
+    <p class="note">With that one step switched off, this road stays quiet. I don't count that as a fix yet: I found it by looking at a test drive, so it has to prove itself on new roads. On the other road, an old street with houses and parked cars close by, I haven't found the cause. My first version had been quiet there.</p>
   </section>
 </main>
 
-<footer>Simulated streets: <a href="https://carla.org">CARLA</a> 0.9.16, whose towns are shared under CC-BY. Photos and laser data of the opening scene and the forest road: KITTI dataset, © Karlsruhe Institute of Technology and Toyota Technological Institute at Chicago, <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>. Changed: dots added and moved, motion removed and re-created.</footer>
+<footer>Simulated streets: <a href="https://carla.org">CARLA</a> 0.9.16, whose towns are shared under CC-BY. Photos and laser data of the real roads, from the opening scene to the kerb: KITTI dataset, © Karlsruhe Institute of Technology and Toyota Technological Institute at Chicago, <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>. Changed: dots added and moved, motion removed and re-created.</footer>
 
 <script src="app.js" type="module"></script>
 <script src="sweep.js" type="module"></script>
@@ -168,5 +178,6 @@
 <script src="films.js" type="module"></script>
 <script src="trap.js" type="module"></script>
 <script src="rail.js" type="module"></script>
+<script src="kerb.js" type="module"></script>
 </body>
 </html>

@@ -70,11 +70,12 @@ function strips(box, { drives, alarms, versions }) {
 }
 if (results.blind) strips($("drives"), results.blind);
 if (results.blind2) {
-  const { errors, fixed, knocks } = results.blind2, late = knocks.final["1"], delays = [...late.delay_s].sort((a, b) => a - b);
+  const { errors, fixed, knocks, alarms } = results.blind2, late = knocks.final["1"], delays = [...late.delay_s].sort((a, b) => a - b);
   strips($("drives-2"), results.blind2);
+  $("still").textContent = ["none", "one", "two", "three", "four", "five"][alarms.final] ?? alarms.final;
   $("noticed").innerHTML = [["0.5", "half a degree"], ["1", "one degree"], ["3", "three degrees"]].map(([deg, words]) =>
     `<div><h4>Turned by ${words}</h4><div>${hundred(inHundred(errors.old[deg]), "before")}${hundred(inHundred(errors.final[deg]), "all six fixes")}</div></div>`).join("");
-  $("noticed-note").textContent = `Turned by one degree half-way down the road instead, the camera set off the alarm on ${late.found} of the ${late.quiet} drives that had been quiet` + (delays.length ? `, typically ${Math.round(delays[delays.length >> 1])} seconds later. ` : ". ") +
+  $("noticed-note").textContent = `Turned by one degree half-way down the road instead, the camera set off the alarm on ${late.found === late.quiet ? `all ${late.quiet}` : `${late.found} of the ${late.quiet}`} drives that had been quiet` + (delays.length ? `, typically ${Math.round(delays[delays.length >> 1])} seconds later. ` : ". ") +
     `And its idea of how to turn the camera back is within 0.3° of the truth in ${inHundred(fixed.final)}% of checks after a one-degree knock. Before, that was ${inHundred(fixed.old)}%.`;
 }
 // a section whose results aren't in yet stays out of sight

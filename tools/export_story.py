@@ -7,6 +7,7 @@
     tools/export_story.py weather --drive DATA/Town02 --frame 220
     tools/export_story.py trap --drive DRIVE --first 315 --stride 3
     tools/export_story.py rail --drive DRIVE --frame 111 --box 800,240,190,95
+    tools/export_story.py kerb --drive DRIVE --frame 141 --box 0,254,270,120
 """
 import argparse
 import csv
@@ -107,8 +108,8 @@ def stairs(a):
     (DATA / "stairs.json").write_text(json.dumps(enlarged(a, "stairs", hit=points[i], middle=half_way_from_origin(points, i, j))))
 
 
-def rail(a):
-    """The top of a guardrail on a real road: the last ring that hit it, half-way as seen from the scan's origin, and half-way as seen from the laser."""
+def placed(a):
+    """Every outline that a beam passed over, in the three places the monitor can put it, and the height of every laser."""
     points = scan(a)
     (i, j), ring = gone_over(points)
     laser = lasers(points, ring)
@@ -116,10 +117,23 @@ def rail(a):
     traced = points[i].copy()
     traced[:, 2] = (traced[:, 2] + laser[ring[j], 0] + laser[ring[j], 1] * flat) / 2
     motion = np.array([float(x) for x in (a.drive / "oxts/data" / f"{a.frame:010d}.txt").read_text().split()])
-    out = enlarged(a, "rail", hit=corrected(points[i], motion), origin=corrected(half_way_from_origin(points, i, j), motion), laser=corrected(traced, motion))
-    out["heights"] = [round(100 * float(np.median(laser[half, 0]))) for half in (slice(0, 32), slice(32, 64))]
+    return {"hit": corrected(points[i], motion), "origin": corrected(half_way_from_origin(points, i, j), motion), "laser": corrected(traced, motion)}, laser[:, 0]
+
+
+def rail(a):
+    """The top of a guardrail on a real road: the last ring that hit it, half-way as seen from the scan's origin, and half-way as seen from the laser."""
+    dots, height = placed(a)
+    out = enlarged(a, "rail", **dots)
+    out["heights"] = [round(100 * float(np.median(height[half]))) for half in (slice(0, 32), slice(32, 64))]
     (DATA / "rail.json").write_text(json.dumps(out))
     print("lasers sit", out["heights"], "cm above the origin of the scan")
+
+
+def kerb(a):
+    """A kerb, where half-way is wrong: the last ring that hit already lies on the pavement behind the edge."""
+    dots, _ = placed(a)
+    low = dots["hit"][:, 2] < 0.45 - 1.73  # less than 45 cm above the road: not the bushes
+    (DATA / "kerb.json").write_text(json.dumps(enlarged(a, "kerb", hit=dots["hit"][low], laser=dots["laser"][low])))
 
 
 def weather(a):
@@ -162,7 +176,7 @@ def trap(a):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["votes", "knock", "stairs", "weather", "trap", "rail"])
+    ap.add_argument("what", choices=["votes", "knock", "stairs", "weather", "trap", "rail", "kerb"])
     ap.add_argument("--drive", type=lambda s: Path(s).expanduser(), required=True)
     ap.add_argument("--cdm", type=Path, default=CDM)
     ap.add_argument("--first", type=int, default=0)
@@ -173,4 +187,4 @@ if __name__ == "__main__":
     ap.add_argument("--frame", type=int, default=150)
     ap.add_argument("--box", help="part of the photo to enlarge: left, top, width, height")
     args = ap.parse_args()
-    {"votes": votes, "knock": knock, "stairs": stairs, "weather": weather, "trap": trap, "rail": rail}[args.what](args)
+    {"votes": votes, "knock": knock, "stairs": stairs, "weather": weather, "trap": trap, "rail": rail, "kerb": kerb}[args.what](args)

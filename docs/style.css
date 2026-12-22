@@ -19,7 +19,7 @@ h2 { font-size: clamp(25px, 2.6vw, 34px); line-height: 1.15; letter-spacing: -0.
 header p, .lead { font-size: 20px; color: var(--soft); max-width: 66ch; margin-top: 12px; text-wrap: pretty; }
 header .result { color: var(--text); }
 .result b { color: var(--good); }
-.result b:first-of-type { color: var(--turn); }
+.result b:nth-of-type(odd) { color: var(--turn); }
 h3 { font-size: 24px; line-height: 1.2; margin-top: 48px; }
 section { margin-top: 84px; }
 .note { color: var(--soft); max-width: 78ch; margin-top: 14px; }
@@ -109,11 +109,12 @@ button[aria-pressed="true"] { background: var(--text); color: var(--ground); bor
 /* The guardrail: a side view and the real thing, moved by one switch */
 .rail { display: grid; grid-template-columns: 5fr 7fr; gap: 28px; align-items: center; margin-top: 18px; }
 .rail svg { display: block; width: 100%; height: auto; }
-#rail-photo { border-radius: 8px; }
-#rail-photo .dot { stroke: rgb(15 17 18 / .75); stroke-width: .25; }
-.rail circle.dot { transition: transform .8s cubic-bezier(.3, .7, .2, 1), fill .8s; fill: var(--text); }
-.rail[data-at="origin"] circle.dot { fill: var(--turn); }
+.closeup { display: block; width: 100%; height: auto; border-radius: 8px; }
+.closeup .dot { stroke: rgb(15 17 18 / .75); stroke-width: .25; }
+circle.dot { transition: transform .8s cubic-bezier(.3, .7, .2, 1), fill .8s; fill: var(--text); }
+.rail[data-at="origin"] circle.dot, #kerb[data-at="laser"] circle.dot { fill: var(--turn); }
 .rail[data-at="laser"] circle.dot { fill: var(--good); }
+#kerb { margin-top: 18px; }
 #rail-side text { fill: var(--soft); font-size: 15px; }
 #rail-side .land, #rail-side .beam { stroke: var(--soft); stroke-width: 1.5; fill: none; }
 #rail-side .beam { opacity: .55; }

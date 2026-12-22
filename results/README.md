@@ -1,23 +1,61 @@
 # Every result
 
-Written by `tools/summarise.py` from the CSV files in this folder.
+Written by `tools/summarise.py` from the CSV files in this folder. A window is the 25 scenes that one check looks at.
 
 - before: the first monitor's own settings
 - four fixes: `--sweep cw --min-travel 1 --place boundary --min-agreement 5.5`
+- all six fixes: `--sweep cw --min-travel 1 --place beam --surroundings 15 --wide-gamma 0.9 --min-agreement 4`
+
+## Second blind test: ten KITTI drives
+
+|  | before | four fixes | all six fixes |
+|---|---|---|---|
+| Nothing is wrong. **Does the alarm go off?** | **on 4 of 10 drives** | **on 3 of 10 drives** | **on 2 of 10 drives** |
+| Nothing is wrong. Checks that read as knocked | 37 of 195 (19%) | 28 of 174 (16%) | 7 of 174 (4%) |
+| The camera is 0.5° out. Checks that notice | 181 of 195 (93%) | 163 of 174 (94%) | 162 of 174 (93%) |
+| The camera is 0.75° out. Checks that notice | 195 of 195 (100%) | 168 of 174 (97%) | 172 of 174 (99%) |
+| The camera is 1° out. Checks that notice | 195 of 195 (100%) | 167 of 174 (96%) | 173 of 174 (99%) |
+| The camera is 3° out. Checks that notice | 194 of 195 (99%) | 156 of 174 (90%) | 167 of 174 (96%) |
+| The camera is 1° out. Checks that correct it to within 0.3° | 143 of 195 (73%) | 116 of 174 (67%) | 140 of 174 (80%) |
+| Knocked by 0.5° half-way down a drive without a false alarm. Does the alarm follow? | 5 of 6, 6.1 s later | 7 of 7, 8.8 s later | 8 of 8, 9.1 s later |
+| Knocked by 1° half-way down a drive without a false alarm. Does the alarm follow? | 6 of 6, 5.4 s later | 7 of 7, 8.8 s later | 8 of 8, 8.2 s later |
+| Both together, counting only drives that go on long enough for 25 scenes after the knock | 11 of 12 | 14 of 14 | 16 of 16 |
+
+| drive | before | four fixes | all six fixes |
+|---|---|---|---|
+| 2011_09_26 0059 | quiet, 0 of 21 checks bad | quiet, 0 of 17 checks bad | quiet, 0 of 17 checks bad |
+| 2011_09_26 0070 | **false alarm**, 11 of 24 checks bad | **false alarm**, 6 of 23 checks bad | **false alarm**, 2 of 23 checks bad |
+| 2011_09_26 0084 | quiet, 1 of 21 checks bad | quiet, 0 of 16 checks bad | quiet, 0 of 16 checks bad |
+| 2011_09_26 0091 | **false alarm**, 3 of 18 checks bad | quiet, 1 of 18 checks bad | quiet, 0 of 18 checks bad |
+| 2011_09_26 0093 | quiet, 0 of 25 checks bad | **false alarm**, 15 of 24 checks bad | **false alarm**, 5 of 24 checks bad |
+| 2011_09_26 0095 | quiet, 0 of 14 checks bad | quiet, 0 of 14 checks bad | quiet, 0 of 14 checks bad |
+| 2011_09_26 0096 | **false alarm**, 13 of 27 checks bad | quiet, 0 of 23 checks bad | quiet, 0 of 23 checks bad |
+| 2011_09_26 0104 | quiet, 0 of 16 checks bad | quiet, 0 of 16 checks bad | quiet, 0 of 16 checks bad |
+| 2011_09_26 0106 | quiet, 0 of 11 checks bad | quiet, 0 of 7 checks bad | quiet, 0 of 7 checks bad |
+| 2011_09_29 0004 | **false alarm**, 9 of 18 checks bad | **false alarm**, 6 of 16 checks bad | quiet, 0 of 16 checks bad |
+
+## The two false alarms that are left
+
+Run after the test, to explain them and not to choose anything.
+
+| drive | all six fixes | the same with every edge on the last ring that hit (`--place hit`) |
+|---|---|---|
+| 2011_09_26 0070 | **false alarm**, 2 of 23 checks bad | quiet, 0 of 23 checks bad |
+| 2011_09_26 0093 | **false alarm**, 5 of 24 checks bad | **false alarm**, 6 of 24 checks bad |
 
 ## First blind test: fifteen KITTI drives
 
 |  | before | four fixes |
 |---|---|---|
 | Nothing is wrong. **Does the alarm go off?** | **on 7 of 15 drives** | **on 4 of 15 drives** |
-| Nothing is wrong. Single checks that read as knocked | 68 of 224 (30%) | 20 of 176 (11%) |
-| The camera is 0.5° out. Is the window flagged? | 193 of 224 (86%) | 158 of 176 (90%) |
-| The camera is 0.75° out. Is the window flagged? | 223 of 224 (100%) | 163 of 176 (93%) |
-| The camera is 1° out. Is the window flagged? | 224 of 224 (100%) | 169 of 176 (96%) |
-| The camera is 1° out. Is it corrected to within 0.3°? | 120 of 224 (54%) | 123 of 176 (70%) |
-| Knocked by 0.5° half-way, on drives without a false alarm. Does the alarm follow? | 5 of 8, 4.8 s later | 3 of 8, 8.5 s later |
-| Knocked by 1° half-way, on drives without a false alarm. Does the alarm follow? | 5 of 8, 5.5 s later | 3 of 8, 8.7 s later |
-| The same, only where the window has time to fill with scenes from after the knock | 8 of 8 | 6 of 6 |
+| Nothing is wrong. Checks that read as knocked | 68 of 224 (30%) | 20 of 176 (11%) |
+| The camera is 0.5° out. Checks that notice | 193 of 224 (86%) | 158 of 176 (90%) |
+| The camera is 0.75° out. Checks that notice | 223 of 224 (100%) | 163 of 176 (93%) |
+| The camera is 1° out. Checks that notice | 224 of 224 (100%) | 169 of 176 (96%) |
+| The camera is 1° out. Checks that correct it to within 0.3° | 120 of 224 (54%) | 123 of 176 (70%) |
+| Knocked by 0.5° half-way down a drive without a false alarm. Does the alarm follow? | 5 of 8, 4.8 s later | 3 of 8, 8.5 s later |
+| Knocked by 1° half-way down a drive without a false alarm. Does the alarm follow? | 5 of 8, 5.5 s later | 3 of 8, 8.7 s later |
+| Both together, counting only drives that go on long enough for 25 scenes after the knock | 8 of 8 | 6 of 6 |
 
 | drive | before | four fixes |
 |---|---|---|
@@ -36,6 +74,25 @@ Written by `tools/summarise.py` from the CSV files in this folder.
 | 2011_09_28 0001 | **false alarm**, 2 of 3 checks bad | quiet, 0 of 1 checks bad |
 | 2011_09_28 0016 | quiet, 0 of 8 checks bad | no check: the car hardly moved |
 | 2011_09_28 0021 | quiet, 0 of 10 checks bad | no check: the car hardly moved |
+
+## What the two later fixes add
+
+The final settings on the 27 real drives seen before the second blind test, then without one of the two. Every reading of 0.4° or more counts here, whether or not the scenes back it, and there is no second search.
+
+|  | healthy windows misread | largest healthy reading | 1° errors corrected to within 0.3° | typically left over |
+|---|---|---|---|---|
+| everything | 3 of 264 (1%) | 0.5° | 238 of 264 (90%) | 0.11° |
+| edges need not stand out from their surroundings | 31 of 264 (12%) | 3.9° | 193 of 264 (73%) | 0.14° |
+| beams not traced from their own laser | 16 of 264 (6%) | 1.1° | 220 of 264 (83%) | 0.15° |
+
+## Where the lasers sit
+
+Height above the point the scan is measured from, found from the scan itself (`cdm lasers`).
+
+|  | scans | upper 32 lasers | lower 32 lasers | worst fit to a cone |
+|---|---|---|---|---|
+| KITTI | 27 | 20.3 cm | 12.1 cm | 3.0 mm |
+| CARLA | 5 | 0.0 cm | 0.0 cm | 0.1 mm |
 
 ## Simulator: the sideways reading at five speeds
 
@@ -99,11 +156,16 @@ At 60 km/h. The knock comes after 480 m, in a random direction from a fixed seed
 |---|---|---|---|---|
 | clear noon, nothing wrong | before | 3 of 5 | 32 of 220 (15%) | no knock to find |
 | clear noon, nothing wrong | four fixes | 1 of 5 | 3 of 220 (1%) | no knock to find |
+| clear noon, nothing wrong | all six fixes | 0 of 5 | 1 of 220 (0%) | no knock to find |
 | camera turned by 0.5° half-way | before | 3 of 5 | 24 of 100 (24%) | 2 of 5, after 246 m (56 to 436) |
 | camera turned by 0.5° half-way | four fixes | 1 of 5 | 3 of 100 (3%) | 4 of 5, after 116 m (96 to 116) |
+| camera turned by 0.5° half-way | all six fixes | 0 of 5 | 1 of 100 (1%) | 5 of 5, after 116 m (96 to 116) |
 | camera turned by 1° half-way | before | 3 of 5 | 24 of 100 (24%) | 2 of 5, after 66 m (56 to 76) |
 | camera turned by 1° half-way | four fixes | 0 of 5 | 2 of 100 (2%) | 5 of 5, after 116 m (36 to 116) |
+| camera turned by 1° half-way | all six fixes | 0 of 5 | 1 of 100 (1%) | 5 of 5, after 96 m (36 to 96) |
 | night, nothing wrong | before | 3 of 5 | 17 of 220 (8%) | no knock to find |
 | night, nothing wrong | four fixes | 1 of 5 | 3 of 220 (1%) | no knock to find |
+| night, nothing wrong | all six fixes | 1 of 5 | 3 of 220 (1%) | no knock to find |
 | heavy rain, nothing wrong | before | 1 of 5 | 11 of 220 (5%) | no knock to find |
 | heavy rain, nothing wrong | four fixes | 1 of 5 | 2 of 220 (1%) | no knock to find |
+| heavy rain, nothing wrong | all six fixes | 1 of 5 | 8 of 220 (4%) | no knock to find |
