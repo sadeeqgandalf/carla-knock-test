@@ -120,6 +120,27 @@ for (const b of document.querySelectorAll("[data-colour]")) b.onclick = () => {
 paint("distance");
 update();
 
+// Show once what speed does: up to 100 km/h, a moment to look, and back. Anybody's touch or key ends it.
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const UP = 2.6, HOLD = 1.6, DOWN = 1.4, start = performance.now() + 1200;
+  const smooth = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+  let over = false;
+  const end = (event) => {
+    over = true;
+    $("verdict").ariaLive = "polite";
+    if (event && event.target !== $("speed")) { $("speed").value = 0; refresh(); }  // leave them one change to look at, not two
+  };
+  $("verdict").ariaLive = "off";
+  for (const event of ["pointerdown", "keydown"]) addEventListener(event, end, { once: true });
+  const step = (time) => {
+    if (over) return;
+    const s = (time - start) / 1000;
+    if (s > 0) { $("speed").value = 100 * (smooth(s / UP) - smooth((s - UP - HOLD) / DOWN)); update(); }
+    s < UP + HOLD + DOWN ? requestAnimationFrame(step) : end();
+  };
+  requestAnimationFrame(step);
+}
+
 // ---- sideways error against speed
 const windows = (await load("windows.json").then((r) => r.json())).filter((w) => w.off[1] < 3 && w.cw[1] < 3 && w.ccw[1] < 3);
 const fit = (mode) => {
