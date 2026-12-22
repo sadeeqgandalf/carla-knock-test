@@ -35,7 +35,7 @@ The test ran on ten KITTI drives: every one that was left with 100 to 500 photos
 
 *Each square is one check, every 1.5 seconds of driving. Nothing is wrong with the camera on any of these drives, so every filled orange square is a mistake.*
 
-This was the second such test. <!-- begin first -->The first came after four fixes, on fifteen other drives. False alarms fell from 7 drives to 4. The price: after a 1° knock half-way, the alarm followed on 3 of 8 quiet drives, down from 5 of 8. What still went wrong there led to the last two fixes.<!-- end first --> Every table is in [results/README.md](results/README.md).
+This was the second such test. <!-- begin first -->The first came after four fixes, on fifteen other drives. False alarms fell from 7 drives to 4. The price is road: after a 1° knock half-way, the alarm followed on 3 of 8 quiet drives, down from 5 of 8, because 5 of them ended before the monitor had 25 new scenes. The false alarms that were left there led to the last two fixes.<!-- end first --> Every table is in [results/README.md](results/README.md).
 
 ## What was fooling it
 

@@ -387,7 +387,7 @@ def main():
     if second:
         picture(second)
         was, now = (first["knocks"][v]["1"] for v in VERSIONS)
-        told = f"The first came after four fixes, on fifteen other drives. False alarms fell from {first['alarms']['old']} drives to {first['alarms']['new']}. The price: after a 1° knock half-way, the alarm followed on {now['found']} of {now['quiet']} quiet drives, down from {was['found']} of {was['quiet']}. What still went wrong there led to the last two fixes."
+        told = f"The first came after four fixes, on fifteen other drives. False alarms fell from {first['alarms']['old']} drives to {first['alarms']['new']}. The price is road: after a 1° knock half-way, the alarm followed on {now['found']} of {now['quiet']} quiet drives, down from {was['found']} of {was['quiet']}, because {now['quiet'] - now['could_fill']} of them ended before the monitor had 25 new scenes. The false alarms that were left there led to the last two fixes."
         cone = f"In one scan from each of the {sits['KITTI']['scans']} real drives seen by then, all {sits['KITTI']['fit']:,} lasers fit such a line to within {sits['KITTI']['worst_mm']:.0f} mm."
         alarms, misread, late = second["alarms"], {v: percent(*c) for v, c in second["checks"].items()}, second["knocks"]["final"]["1"]
         short = (f"**Better, not solved.** On roads it had never seen, false alarms went from {alarms['old']} drives to {alarms['final']}, and healthy checks that read as knocked from {misread['old']} to {misread['final']}. Real knocks are still noticed: "
