@@ -146,7 +146,41 @@ For one photo, many turns are possible, and the loss is lowest at their average 
 The line isn't fitted. It's calculated from the loss and from the turns that the network practised with. The dots are the network itself, on 1,092 photos of ten roads it never practised on, sorted by how sure it is. A perfect learner would see 97% of a tilt where the photo is clear and 87% where it isn't. Mine sees 95% and 84%. So most of this isn't a mistake of the network. It does what I asked for, and I asked for the wrong thing. Not all of it fits, though: of a tilt by a quarter of a degree a perfect learner would see only 78%, and mine sees 90%.
 
 **The test for this explanation**, written down before the training: practise again with turns spread evenly, without the extra helping of small ones. Then a perfect learner would see 100% of a tilt, however unsure it is. If my network still sees much less where it's unsure, the explanation is wrong.
+
+**The explanation was wrong.** Two trainings with even turns, compared with two of the same length as before: where the network is least sure, it now sees 80% of a tilt instead of 73%. By the book it should have been 100%. So something else makes it timid, and I don't know yet what.
+
+It has the price that the book names (UDL 8.3.3, page 125). With nothing wrong, one photo misses the tilt by 0.38° instead of 0.29°. Does the light gain by it? It needs room for its bar, between healthy checks and those with a turn of half a degree that matters. With even turns, 19 of 20 healthy checks read under 3.6 pixels, and 19 of 20 of the others over 4.6, 1.29 times as much. Before, it was 3.0 and 4.2, 1.39 times as much. So even turns alone make it worse, and I'd leave the practice as it is.
 <!-- end timid -->
+
+<!-- begin listening -->### Then what is it?
+
+I looked for this after the result. So it's an explanation that fits, not one that has passed a test.
+
+**Only the tilt is left.** Sideways, even turns did what the book says: of a turn by a quarter of a degree the two networks now see 99% and 96%, and before it was 87% and 88%. Of one degree up, down or sideways they see 97 to 100%, however unsure they are. Only a tilt still shrinks with doubt. What is special about it? It slides the dots up on one side of the photo and down on the other, and most of all at the edges.
+
+**The patches listen to each other.** At the edge, a tilt by 1° slides the dots by half a degree, and so does a turn up by 0.5°. A patch that only looks at itself would have to say the same both times. But the networks see 100% and 96% of the turn up, and only 88% and 84% of the tilt. So it's the neighbours that make the difference: towards the middle, a tilt gets smaller.
+
+**How far do they listen?** I drew dots that no camera can see: in the left half those of a camera that looks a degree too high, in the right half those of one that looks a degree too low. A patch that decides for itself would jump from one to the other. Mine slide, over some 22 patches.
+
+![Left: the dots jump in the middle, what the patches say slides. Right: a turn up is seen in full everywhere, a tilt is not at the edges, and the slope on the left predicts how much is missing](../docs/listening.svg)
+
+The slope says how much a patch listens to a neighbour at each distance. Through the filters it could hear one 23 patches away, but three quarters of what it listens to lies within 8. (Researchers call that the effective receptive field: [Luo et al., 2016](https://arxiv.org/abs/1701.04128).)
+
+From this curve alone, with nothing fitted, I can calculate what becomes of a tilt: 88% and 87% is left at the edges, and 94% over the whole photo. Where the networks are surest, they see 94% and 91%. So on clear photos that's nearly all of it.
+
+**It doesn't explain the doubt.** Where they are least sure, they see 83% and 77%. [copying.py](copying.py)
+<!-- end listening -->
+
+### More practice, or easier practice?
+
+First I blamed the filters for that. Through a keyhole at the edge, a tilt looks like a turn up, so a patch that sees only a part of the photo can't tell the two apart. <!-- begin rounds -->But the tested network has the same filters, and it stays only 2 points below the book's line, on average over all photos. Before its second round of practice it stayed 6 points below. So it's not what a patch gets to see, it's how the network has practised.
+
+That round also did more for the light than anything else I tried with the network, and I hadn't noticed: the small turns that matter read 1.64 times as much as the healthy checks, and before it was 1.35 times. But it changed two things at once. It was more practice, and its examples were like the job: no dots missing or moved, nothing out of focus, and the view turned a little less.
+
+The book has a reason to blame the examples. Noise in the input flattens what a network learns (UDL 9.3.4, page 149, and on paper in problem 9.3, page 160). For a straight line it's the same as weight decay (D2L 5.6, page 195). Flattened means that the answer moves less than the turn did, and that's just what timid is.
+
+**The test:** two networks get a second round twice, from the same weights and with as many steps. Once with examples like the job, once with hard ones as in the first round. **The rule, written down before the training:** the gain is how much closer a network gets to the book's line. If the hard examples bring at most 30% of it, it's the examples that count. If they bring at least 70%, it's simply more practice. In between it's both.
+<!-- end rounds -->
 
 ## Would more roads help?
 
@@ -315,6 +349,7 @@ Written with two textbooks next to it: *Dive into Deep Learning* by Zhang, Lipto
 | Does it know what it doesn't know? | 5.3, 9.3.5 | | [widths.py](widths.py) |
 | Is it any good? | 8.5 | 4.6, 4.7 | [check.py](check.py), [cheat.py](cheat.py) |
 | Why does it say a bit less than there is? | 5.3.2 | | [timid.py](timid.py) |
+| Whom does a patch listen to? | 10.2.6 | 7.2.6 | [copying.py](copying.py) |
 | Where does its error come from? | 8.2, 9.3.2 | | [unseen.py](unseen.py) |
 
 ## The weights

@@ -14,6 +14,9 @@ turned one way and then the other, by the same angle. What matters is the way be
 does not depend on the turn cancels out. The photos are sorted by how sure the network is of the tilt, the angle that it
 finds hardest, in eight groups of the same size. Adding up 25 photos does not help: they all lean the same way. That is
 bias, not variance (UDL 8.2, page 122).
+
+Then the same for turns up or down and sideways, each sorted by its own doubt. If doubt is all it takes, they have to
+shrink too.
 """
 import argparse
 import json
@@ -26,7 +29,7 @@ from model import Net
 from pairs import Roads
 from train import split
 
-TILT, SIDEWAYS, UP = 2, 1, 0
+AXES = {"sideways": 1, "up or down": 0, "tilt": 2}
 
 
 def turned(net, roads, which, axis, size):
@@ -49,11 +52,11 @@ if __name__ == "__main__":
         net = Net().cuda().eval()
         net.load_state_dict(torch.load(Path(file).expanduser(), weights_only=True))
         still, info = answers(net, roads, which, (0, 0, 0))
-        sure = torch.linalg.inv(info.double()).diagonal(dim1=1, dim2=2).sqrt()[:, TILT].contiguous()
-        tilt = turned(net, roads, which, TILT, 1.0)
-        groups = [[round(sure[g].median().item(), 3), round(tilt[g].mean().item(), 3)] for g in sure.argsort().chunk(8)]
-        out["nets"][name] = {"tilt": groups,
-                             "small": {k: {str(size): round(turned(net, roads, which, axis, size).mean().item(), 3) for size in (0.25, 0.5, 1.0, 2.0)} for k, axis in (("sideways", SIDEWAYS), ("up or down", UP), ("tilt", TILT))},
+        doubt = torch.linalg.inv(info.double()).diagonal(dim1=1, dim2=2).sqrt()
+        seen = {k: {size: turned(net, roads, which, axis, size) for size in (0.25, 0.5, 1.0, 2.0)} for k, axis in AXES.items()}
+        by_doubt = {k: [[round(doubt[g, axis].median().item(), 3), round(seen[k][1.0][g].mean().item(), 3)] for g in doubt[:, axis].contiguous().argsort().chunk(8)] for k, axis in AXES.items()}
+        groups = by_doubt.pop("tilt")
+        out["nets"][name] = {"tilt": groups, "others": by_doubt, "small": {k: {str(size): round(share.mean().item(), 3) for size, share in q.items()} for k, q in seen.items()},
                              "nothing_wrong_deg": [round(x, 3) for x in still.pow(2).mean(0).sqrt().tolist()]}                       # how far off with the camera as it was
         o = out["nets"][name]
         print(f"{name}: from the surest photos to the least sure it sees {', '.join(f'{100 * s:.0f}' for _, s in groups)}% of a tilt. "

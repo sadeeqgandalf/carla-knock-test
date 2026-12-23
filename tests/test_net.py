@@ -122,6 +122,19 @@ def test_a_sure_vote_counts_more():
     assert sideways(slide, unsure) / everyone == pytest.approx(100 / 101, abs=0.01)
 
 
+def test_a_patch_hears_its_neighbours_up_to_23_patches_away():
+    """flattened() in tools/summarise.py counts on that number."""
+    photo, dots = torch.rand(1, 1, HIGH, WIDE), torch.rand(1, 6, HIGH, WIDE)
+    other = dots.clone()
+    other[..., :8] = torch.rand(1, 6, HIGH, 8)                      # only the patches at the left edge
+    torch.manual_seed(1)
+    net = Net().eval()
+    torch.nn.init.normal_(net.vote[-1].weight, std=0.1)             # it starts at zero, and would say nothing at all
+    with torch.no_grad():
+        moved = (net(photo, dots)[0] - net(photo, other)[0]).abs().amax((0, 1, 2))
+    assert moved.nonzero().max().item() == 23
+
+
 def test_what_the_network_gives_back():
     net = Net().eval()
     with torch.no_grad():

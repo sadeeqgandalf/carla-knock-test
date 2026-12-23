@@ -579,12 +579,22 @@ def by_the_book(turn, margin, flat=False):
     return (says(turn) - says(-turn)) / (2 * turn)
 
 
+def for_the_light(checks):
+    """How much room a network leaves for the bar: 19 of 20 healthy checks read under `strong`, and 19 of 20 with a turn of half a degree that matters over `weak`. Pixels.
+    What counts is how many times as much: that stays the same if all answers are multiplied by 1.1."""
+    fifth = lambda v: sorted(v)[len(v) // 20]                                                               # all but one in twenty are larger
+    strong = {r: -fifth([-x["dots_px"] for x in q if x["knock"] == "nothing wrong"]) for r, q in checks.items()}
+    weak = {r: fifth([x["dots_px"] for x in q if x["true_px"] >= 5]) for r, q in checks.items()}            # half a degree in a random direction, if it matters
+    return strong, weak, lambda r: weak[r] / strong[r]
+
+
 def cured(nets, checks):
     """Did practice with even turns make it less timid, and does the light gain by it? Two trainings each way. All of these words, and the numbers that choose
     between them, were written before the two trainings with even turns began. See verdict() for why."""
     was, now = ("plain", "plain_2"), ("flat", "flat_2")
     if not all(r in nets and r in checks for r in was + now):
         return None, ""
+    checks = {r: checks[r] for r in was + now}
     both = lambda f, runs: sum(map(f, runs)) / 2
     apart = lambda f: max(abs(f(q[0]) - f(q[1])) for q in (was, now))                                      # luck: what another random start changes
     unsure = lambda r: nets[r]["tilt"][-1][1]                                                               # the share of a tilt that it sees where it is least sure
@@ -597,10 +607,7 @@ def cured(nets, checks):
                "in part": "By the book it should have been 100%. So something else makes it timid as well, and I don't know yet what."}[judged] + "\n\n")
 
     off = lambda r: nets[r]["nothing_wrong_deg"][2]                                                         # the price: how far off the tilt is with a healthy camera
-    fifth = lambda v: sorted(v)[len(v) // 20]                                                               # all but one in twenty are larger
-    strong = {r: -fifth([-x["dots_px"] for x in q if x["knock"] == "nothing wrong"]) for r, q in checks.items()}
-    weak = {r: fifth([x["dots_px"] for x in q if x["true_px"] >= 5]) for r, q in checks.items()}            # half a degree in a random direction, if it matters
-    room = lambda r: weak[r] / strong[r]                                                                    # stays the same if all answers are multiplied by 1.1
+    strong, weak, room = for_the_light(checks)
     dearer, better = both(off, now) - both(off, was), both(room, now) - both(room, was)
     said += (f"It has the price that the book names (UDL 8.3.3, page 125). With nothing wrong, one photo misses the tilt by {both(off, now):.2f}° instead of {both(off, was):.2f}°. " if dearer > apart(off) else
              f"The price that the book names (UDL 8.3.3, page 125) didn't show. With nothing wrong, one photo misses the tilt by {both(off, now):.2f}°, and before it was {both(off, was):.2f}°. ")
@@ -608,6 +615,49 @@ def cured(nets, checks):
              f"Before, it was {both(strong.get, was):.1f} and {both(weak.get, was):.1f}, {both(room, was):.2f} times as much. "
              + ("So the next network practises with even turns.\n" if better > apart(room) else "So even turns alone make it worse, and I'd leave the practice as it is.\n" if better < -apart(room) else "Another random start changes as much. So for the light it hardly matters, and what would help is less doubt.\n"))
     return {"judged": judged, "gone": round(gone, 2), "unsure": {r: unsure(r) for r in was + now}, "tilt_off": {r: off(r) for r in was + now}, "strong": strong, "weak": weak, "room": {r: round(room(r), 3) for r in was + now}}, said
+
+
+def below(tilt):
+    """How far a network stays below a perfect learner with the same doubt and the same practice, on average over its eight groups of photos: 0.05 are five points of a tilt."""
+    return float(sum(by_the_book(1, s) - share for s, share in tilt)) / len(tilt)
+
+
+def rounds(starts=("plain", "plain_2")):
+    """What did the second round of practice do? It was more practice, and its examples were easier. Here each of two networks gets a second round twice, from the same weights and with as many steps:
+    once with hard examples (`_hard`) and once with some like the job (`_job`). The rule, and all of these words, were written before those four trainings began."""
+    nets = json.loads((RESULTS / "net/timid.json").read_text())["nets"]
+    seen = for_the_light({r: words(RESULTS / f"net/even_{r}.csv") for r in ("second", "third")})[2]
+    gap = {r: below(nets[r]["tilt"]) for r in ("second", "tested", *starts)}
+    said = (f"But the tested network has the same filters, and it stays only {100 * gap['tested']:.0f} points below the book's line, on average over all photos. Before its second round of practice it stayed {100 * gap['second']:.0f} points below. So it's not what a patch gets to see, it's how the network has practised.\n\n"
+            f"That round also did more for the light than anything else I tried with the network, and I hadn't noticed: the small turns that matter read {seen('third'):.2f} times as much as the healthy checks, and before it was {seen('second'):.2f} times. But it changed two things at once. It was more practice, and its examples were like the job: no dots missing or moved, nothing out of focus, and the view turned a little less.\n\n"
+            "The book has a reason to blame the examples. Noise in the input flattens what a network learns (UDL 9.3.4, page 149, and on paper in problem 9.3, page 160). For a straight line it's the same as weight decay (D2L 5.6, page 195). Flattened means that the answer moves less than the turn did, and that's just what timid is.\n\n"
+            "**The test:** two networks get a second round twice, from the same weights and with as many steps. Once with examples like the job, once with hard ones as in the first round. **The rule, written down before the training:** the gain is how much closer a network gets to the book's line. If the hard examples bring at most 30% of it, it's the examples that count. If they bring at least 70%, it's simply more practice. In between it's both.\n")
+    out = {"below": {r: round(v, 4) for r, v in gap.items()}, "room": {r: round(seen(r), 3) for r in ("second", "third")}, "judged": None}
+    kinds = {"": "before the second round", "_hard": "second round, hard examples", "_job": "second round, examples like the job"}
+    every = [s + k for k in kinds for s in starts]
+    logs = {r: RESULTS / f"net/practice_{r}.json" for r in every}
+    checks = {r: words(file) for r in every if (file := RESULTS / f"net/even_{r}.csv").exists()}
+    if not all(r in nets and r in checks and logs[r].exists() for r in every):
+        return out, said
+    gap |= {r: below(nets[r]["tilt"]) for r in every}
+    off = {r: json.loads(logs[r].read_text())["steps"][-1]["off"] for r in every}
+    room = for_the_light(checks)[2]
+    both = lambda f, kind: sum(f(s + kind) for s in starts) / len(starts)
+    pair = lambda f, kind: " and ".join(f(s + kind) for s in starts)
+    gain = {k: both(gap.get, "") - both(gap.get, k) for k in ("_hard", "_job")}
+    part = gain["_hard"] / gain["_job"]
+    judged = "nothing" if gain["_job"] < 0.2 * both(gap.get, "") else "examples" if part <= 0.3 else "practice" if part >= 0.7 else "both"
+    said += "\n" + table(["", "below the book's line", "room for the bar", "one photo is off by"], [[name, pair(lambda r: f"{100 * gap[r]:.1f}", k) + " points", pair(lambda r: f"{room(r):.2f}", k), pair(lambda r: f"{off[r]:.2f}°", k)] for k, name in kinds.items()])
+    said += "\nTwo numbers each, for the two networks.\n\n" + {
+        "nothing": "**This time the second round changed next to nothing.** So whatever it did for the tested network, I can't repeat it, and I don't know what it was.",
+        "examples": f"**It's the examples.** The hard ones brought {100 * max(0, part):.0f}% of the gain. A network that practises with too much noise learns to trust its eyes too little, and more of the same practice doesn't cure that.",
+        "practice": f"**It's simply more practice.** The hard examples brought {100 * part:.0f}% of the gain. So the noise wasn't to blame, the networks just hadn't finished learning.",
+        "both": f"**It's both.** The hard examples brought {100 * part:.0f}% of the gain, so some of it was simply more practice, and some of it easier examples."}[judged]
+    ahead = [room(s + "_job") - room(s + "_hard") for s in starts]
+    luck = max(abs(room(starts[0] + k) - room(starts[1] + k)) for k in ("_hard", "_job"))
+    said += (f" For the light, the small turns that matter now read {pair(lambda r: f'{room(r):.2f}', '_job')} times as much as the healthy checks after a round like the job, and {pair(lambda r: f'{room(r):.2f}', '_hard')} times after a hard one. "
+             + ("So the next network gets its second round with examples like the job.\n" if min(ahead) > 0 and sum(ahead) / 2 > luck else "So the next network gets a second round with hard examples.\n" if max(ahead) < 0 and -sum(ahead) / 2 > luck else "Another random start changes as much, so for the light I can't say which is better.\n"))
+    return out | {"below": {r: round(v, 4) for r, v in gap.items()}, "room": out["room"] | {r: round(room(r), 3) for r in every}, "off": {r: round(v, 3) for r, v in off.items()}, "judged": judged, "part": round(part, 2)}, said
 
 
 def timid():
@@ -639,6 +689,81 @@ def timid():
     said += ("**The test for this explanation**, written down before the training: practise again with turns spread evenly, without the extra helping of small ones. Then a perfect learner would see 100% of a tilt, however unsure it is. "
              "If my network still sees much less where it's unsure, the explanation is wrong.\n" + (f"\n{told}" if told else ""))
     return {"photos": found["photos"], "tested": tested, "book": book, "cured": outcome}, said
+
+
+def listening_to(two_halves, reach=23):
+    """How much a patch listens to a neighbour so many columns away: the slope of the curve there, because one step to the right moves just that neighbour from the right half to the left.
+    Through the filters in net/model.py a change is heard 23 patches away, and not further. tests/test_net.py makes sure of it."""
+    slope = numpy.diff(two_halves) / 2
+    middle = len(slope) // 2
+    return ((slope + slope[::-1]) / 2)[middle - reach:middle + reach + 1]                                 # to the left as much as to the right
+
+
+def flattened(two_halves, truth, reach=23):
+    """What becomes of a tilt if every patch says the average of what its neighbours see. Nothing here is fitted to a tilt."""
+    n, listens = len(truth), listening_to(two_halves, reach)
+    away = numpy.arange(n) - numpy.arange(n)[:, None]
+    weight = numpy.where(abs(away) <= reach, listens[numpy.clip(away + reach, 0, 2 * reach)], 0)           # at the edge of the photo there is nobody further out
+    return weight @ truth / weight.sum(1)
+
+
+def listening(runs=("flat", "flat_2")):
+    """If it isn't the practice turns, what makes a tilt shrink? Looked for after the result, with the two networks that had practised with even turns. Measured by net/copying.py and net/timid.py."""
+    file = RESULTS / "net/copying.json"
+    if not file.exists():
+        return None, ""
+    o, by_doubt = json.loads(file.read_text()), json.loads((RESULTS / "net/timid.json").read_text())["nets"]
+    truth, up = (numpy.array(o["should"][k]) for k in ("tilt", "up or down"))
+    says, weight = {r: {k: numpy.array(v) for k, v in o["nets"][r]["says"].items()} for r in runs}, {r: numpy.array(o["nets"][r]["weight"]) for r in runs}
+    after = {r: flattened(numpy.array(o["nets"][r]["two_halves"]), truth) for r in runs}
+    share = lambda r, x, t, k=slice(None): float((weight[r] * x * numpy.sign(t))[k].sum() / (weight[r] * abs(t))[k].sum())
+    outer = numpy.r_[0:8, -8:0]
+    at_edge = {name: [share(r, x(r), t, outer) for r in runs] for name, x, t in (("up", lambda r: says[r]["up or down"], up), ("tilt", lambda r: says[r]["tilt"], truth), ("listening", after.get, truth))}
+    whole = [float((weight[r] * truth * after[r]).sum() / (weight[r] * truth ** 2).sum()) for r in runs]    # as add_up() counts them: far from the middle a patch knows more about a tilt
+    surest, least = ([by_doubt[r]["tilt"][k][1] for r in runs] for k in (0, -1))
+    others = [s for r in runs for q in by_doubt[r]["others"].values() for _, s in q]
+    tiny = {kind: [by_doubt[r]["small"]["sideways"]["0.25"] for r in q] for kind, q in (("before", ("plain", "plain_2")), ("now", runs))}
+    slides = round(sum(int((abs(numpy.array(o["nets"][r]["two_halves"])) < 0.9).sum()) for r in runs) / len(runs))
+    ears = sum(listening_to(numpy.array(o["nets"][r]["two_halves"])) for r in runs)
+    near = next(d for d in range(24) if ears[23 - d:24 + d].sum() >= 0.75 * ears.sum())                    # three quarters of all listening
+    pair = lambda v: f"{100 * v[0]:.0f}% and {100 * v[1]:.0f}%"
+    if min(others) < 0.95 or min(tiny["now"]) < 0.95 or max(tiny["before"]) > 0.9 or max(a - b for a, b in zip(at_edge["tilt"], at_edge["listening"])) > 0.02 or min(a - b for a, b in zip(at_edge["up"], at_edge["tilt"])) < 0.08 or max(least) > 0.9 * min(whole):
+        raise SystemExit("listening(): the sentences below don't fit these numbers any more")
+    parts = [slice(i, i + 8) for i in range(0, len(truth), 8)]
+    out = {"two_halves": {r: o["nets"][r]["two_halves"] for r in runs}, "should": o["should"]["tilt"], "listening": [round(float(x), 4) for x in sum(after.values()) / 2], "edge": {k: [round(x, 3) for x in v] for k, v in at_edge.items()}, "whole": [round(x, 3) for x in whole],
+           "parts": {k: [round(sum(share(r, says[r][k], t, p) for r in runs) / 2, 3) for p in parts] for k, t in (("tilt", truth), ("up or down", up))}, "surest": surest, "least": least, "others": [min(others), max(others)], "slides": slides, "near": near, "tiny": tiny}
+    listening_picture(out)
+    return out, ("### Then what is it?\n\nI looked for this after the result. So it's an explanation that fits, not one that has passed a test.\n\n"
+                 f"**Only the tilt is left.** Sideways, even turns did what the book says: of a turn by a quarter of a degree the two networks now see {pair(tiny['now'])}, and before it was {pair(tiny['before'])}. Of one degree up, down or sideways they see {100 * min(others):.0f} to {100 * max(others):.0f}%, however unsure they are. Only a tilt still shrinks with doubt. What is special about it? It slides the dots up on one side of the photo and down on the other, and most of all at the edges.\n\n"
+                 f"**The patches listen to each other.** At the edge, a tilt by 1° slides the dots by half a degree, and so does a turn up by 0.5°. A patch that only looks at itself would have to say the same both times. But the networks see {pair(at_edge['up'])} of the turn up, and only {pair(at_edge['tilt'])} of the tilt. So it's the neighbours that make the difference: towards the middle, a tilt gets smaller.\n\n"
+                 f"**How far do they listen?** I drew dots that no camera can see: in the left half those of a camera that looks a degree too high, in the right half those of one that looks a degree too low. A patch that decides for itself would jump from one to the other. Mine slide, over some {slides} patches.\n\n"
+                 "![Left: the dots jump in the middle, what the patches say slides. Right: a turn up is seen in full everywhere, a tilt is not at the edges, and the slope on the left predicts how much is missing](../docs/listening.svg)\n\n"
+                 f"The slope says how much a patch listens to a neighbour at each distance. Through the filters it could hear one 23 patches away, but three quarters of what it listens to lies within {near}. (Researchers call that the effective receptive field: [Luo et al., 2016](https://arxiv.org/abs/1701.04128).)\n\n"
+                 f"From this curve alone, with nothing fitted, I can calculate what becomes of a tilt: {pair(at_edge['listening'])} is left at the edges, and {100 * sum(whole) / 2:.0f}% over the whole photo. Where the networks are surest, they see {pair(surest)}. So on clear photos that's nearly all of it.\n\n"
+                 f"**It doesn't explain the doubt.** Where they are least sure, they see {pair(least)}. [copying.py](copying.py)\n")
+
+
+def listening_picture(o):
+    """docs/listening.svg: left, dots that no camera can see, and what the patches make of them. Right, what the patches see of a turn up and of a tilt, from the left edge of the photo to the right one."""
+    text = lambda x, y, words, extra="": f'<text x="{x:.0f}" y="{y:.0f}" {extra}>{words}</text>'
+    grey, top, high, wide, n = 'fill="#a9aeae"', 96, 300, 350, len(o["should"])
+    X = lambda column, left: left + column / n * wide
+    Y = lambda v: top + (1.25 - v) / 2.5 * high
+    path = lambda points: "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in points)
+    first, left, V = 84, 560, lambda share: top + (1.06 - share) / 0.36 * high
+    drawn = [text(first, 40, "Dots that no camera can see", 'font-size="22" font-weight="600"'), text(first, 66, "left half a degree too high, right half too low", grey)]
+    drawn += [f'<line x1="{first}" x2="{first + wide}" y1="{Y(v):.0f}" y2="{Y(v):.0f}" stroke="#2f3537"/>{text(first - 10, Y(v) + 5, word, f"text-anchor='end' {grey}")}' for v, word in ((1, "1° up"), (0, "0°"), (-1, "1° down"))]
+    drawn += [f'<path d="M{first} {Y(1):.0f}H{X(n / 2, first):.0f}V{Y(-1):.0f}H{first + wide}" fill="none" stroke="#a9aeae" stroke-width="2.5" stroke-dasharray="3 7"/>', text(X(n / 2, first) + 10, Y(1) - 10, "the dots", grey)]
+    drawn += [f'<path d="{path([(X(i + 0.5, first), Y(-v)) for i, v in enumerate(curve)])}" fill="none" stroke="#5cc8ff" stroke-width="3.5"/>' for curve in o["two_halves"].values()]
+    drawn += [text(X(n / 2, first) + 34, Y(0.42), "what the patches say", 'font-weight="600" fill="#5cc8ff"')]
+    drawn += [text(left, 40, "How much of it they see", 'font-size="22" font-weight="600"'), text(left, 66, "from the left edge of the photo to the right one", grey)]
+    drawn += [f'<line x1="{left}" x2="{left + wide}" y1="{V(v):.0f}" y2="{V(v):.0f}" stroke="#2f3537"/>{text(left - 10, V(v) + 5, f"{100 * v:.0f}%", f"text-anchor='end' {grey}")}' for v in (0.8, 0.9, 1)]
+    share = [(i, a / t) for i, (a, t) in enumerate(zip(o["listening"], o["should"])) if abs(t) > 0.15]                                   # in the middle a tilt moves next to nothing
+    drawn += [f'<path d="{path([(X(i + 0.5, left), V(s)) for i, s in side])}" fill="none" stroke="#a9aeae" stroke-width="2.5"/>' for side in ([q for q in share if q[0] < n / 2], [q for q in share if q[0] > n / 2])]
+    drawn += [f'<circle cx="{X(8 * k + 4, left):.0f}" cy="{V(s):.0f}" r="7" fill="#f3f1ec"/>' for k, s in enumerate(o["parts"]["up or down"])] + [f'<circle cx="{X(8 * k + 4, left):.0f}" cy="{V(s):.0f}" r="7" fill="#5cc8ff"/>' for k, s in enumerate(o["parts"]["tilt"]) if k != 3]
+    drawn += [text(X(n / 2, left), V(1.0) - 12, "a turn up", 'text-anchor="middle" font-weight="600"'), text(X(n / 2, left), V(0.875), "a tilt", 'text-anchor="middle" font-weight="600" fill="#5cc8ff"'), text(X(n / 2, left), V(0.765), "the line: calculated from the left picture", f'text-anchor="middle" {grey}')]
+    drawn += [text(x, top + high + 26, word, f'text-anchor="{anchor}" {grey}') for start in (first, left) for x, word, anchor in ((start, "left edge", "start"), (start + wide / 2, "middle", "middle"), (start + wide, "right edge", "end"))]
+    (ROOT / "docs/listening.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 442" font-family="Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f3f1ec"><rect width="950" height="442" rx="12" fill="#0f1112"/>' + "".join(drawn) + "</svg>\n")
 
 
 def leaning(known, new, day="2011_09_26"):
@@ -1276,7 +1401,7 @@ def main():
             news = (f"I ran four versions on {len(last['drives'])} recorded drives from [KITTI](https://www.cvlibs.net/datasets/kitti/), a public dataset of drives around Karlsruhe, {last['minutes']:.0f} minutes in all. Nobody had looked at these drives before. "
                     f"First nothing was wrong with the camera, so every alarm is a false one. Then I turned the camera by half a degree, in software, and counted how many checks notice.\n\n![Four versions, one dot each with its range](docs/third.svg)\n\n{verdict(last)}\n{newer(last['again'], 'net/README.md')}")
             net_half, net_false, rules_half = last["network"]["half_that_matters"], last["network"]["alarms"][2], last["repaired"]["half_that_matters"]
-            fill(ROOT / "net/README.md", {"blind": f"There it raised {net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'} in {net_false['minutes']:.0f} minutes on watch. It noticed {net_half['part']} of {net_half['whole']} turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).\n", "promise": promise(last), "moved": moved_said, "timid": timid()[1], "wait": waiting(last["moved"]["wait"]), "again": again_said})
+            fill(ROOT / "net/README.md", {"blind": f"There it raised {net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'} in {net_false['minutes']:.0f} minutes on watch. It noticed {net_half['part']} of {net_half['whole']} turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).\n", "promise": promise(last), "moved": moved_said, "timid": timid()[1], "listening": listening()[1], "rounds": rounds()[1], "wait": waiting(last["moved"]["wait"]), "again": again_said})
             fill(ROOT / "knock/third_test.md", {"kept": kept(last)})
             fill(ROOT / "README.md", {"outcome": f"each raised {net_false['events']} false alarms in {net_false['minutes']:.0f} minutes, where my first version raised {last['old']['alarms'][2]['events']}. The rules notice small knocks a little better: {100 * rules_half['part'] / rules_half['whole']:.0f}% of the half-degree turns that matter, against {100 * net_half['part'] / net_half['whole']:.0f}%."})
         else:
