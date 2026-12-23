@@ -222,7 +222,8 @@ People who train language models decide like that too: small runs first, a line 
 
 **The rule, written down before the training:** if half the detail makes it at least 25% worse, then twice the detail could make it 20% better, and that's worth a night. If not, the size of the photo isn't what holds it back.
 
-<!-- begin detail --><!-- end detail -->
+<!-- begin detail -->With half the detail one photo is off by 0.33° and 0.32°, instead of 0.30° and 0.33°. That's 3% worse. Sideways it went from 0.081° to 0.088°, the tilt from 0.26° to 0.27°. By my rule that's too little. The size of the photo isn't what holds the network back, and I've saved myself a rebuild and a night.
+<!-- end detail -->
 
 ## Is "give or take 0.1°" true?
 
@@ -313,7 +314,6 @@ KITTI has no road left that I haven't looked at. So another car comes first, bec
 - **Practise where it does badly.** More streets like the ones it knows change nothing, [but others do](#would-more-roads-help).
 - **Both have to say so.** Rules and network never failed at the same check.
 - **Wait a little longer.** A knock stays, and a false alarm passes. <!-- begin wait -->On the 19 blind roads, 9 bad checks in a row instead of 2 would have silenced every false alarm, of the rules and of the network. Of the 41 knocks by one degree that had the time for it, both would still have caught all of them, 10 seconds later.<!-- end wait -->
-- **The whole photo.** The network sees every photo at half its size, the rules see all of it. If it is timid because it doubts, that's where I'd start.
 - **A camera that slid.** A turn moves all dots alike, a slide moves the near ones most. The votes could tell the two apart, but practice would need both.
 - **The time on a car's own computer.** So far it's from a laptop.
 
