@@ -660,6 +660,86 @@ def rounds(starts=("plain", "plain_2")):
     return out | {"below": {r: round(v, 4) for r, v in gap.items()}, "room": out["room"] | {r: round(room(r), 3) for r in every}, "off": {r: round(v, 3) for r, v in off.items()}, "judged": judged, "part": round(part, 2)}, said
 
 
+def one_road(starts=("plain", "plain_2")):
+    """Where does "room for the bar" come from, and what is left if roads count instead of checks? Written after the result of rounds(). So it explains something, and judges nothing."""
+    runs = ["second", "third", *(s + k for s in starts for k in ("", "_hard", "_job"))]
+    if not all((RESULTS / f"net/even_{r}.csv").exists() for r in runs):
+        return None, ""
+    q = {r: words(RESULTS / f"net/even_{r}.csv") for r in (*runs, "flat", "flat_2")}
+    roads = list(dict.fromkeys(x["road"] for x in q["third"]))
+    healthy = {r: [x for x in v if x["knock"] == "nothing wrong"] for r, v in q.items()}
+    hurt = {r: [x for x in v if x["true_px"] >= 5] for r, v in q.items()}                                    # half a degree in a random direction, if it matters
+    many = len(healthy["third"]) // 20 + 1                                                                  # so many of the highest readings decide where the bar can stand: see for_the_light()
+    top = {r: sorted(v, key=lambda x: -x["dots_px"])[:many] for r, v in healthy.items()}
+    one = max(roads, key=lambda k: count(top["third"], lambda x: x["road"] == k))
+    from_one = [count(top[r], lambda x: x["road"] == one) for r in runs]
+    strong, _, room = for_the_light(q)
+    rest = for_the_light({r: [x for x in v if x["road"] != one] for r, v in q.items()})[2]
+    pairs = {r: [(count(on, lambda x: x["bad"] > 0), len(on)) for k in roads for on in [[x for x in hurt[r] if x["road"] == k]]] for r in runs}
+    seen = {r: ratio(pairs[r]) for r in runs}
+    ahead = lambda a, b: count(zip(pairs[a], pairs[b]), lambda ab: ab[1][0] / ab[1][1] > ab[0][0] / ab[0][1])       # on so many roads b notices more than a
+    p, n = seen["third"], len(hurt["third"])
+    low, high = drawn(pairs["third"], ratio)
+    by_checks, by_roads = 1.96 * math.sqrt(p * (1 - p) / n), (high - low) / 2                               # D2L 4.6.1, and whole roads drawn again and again
+    worth_it = p * (1 - p) / (by_roads / 1.96) ** 2
+    easy, hard = [s + "_job" for s in starts], [s + "_hard" for s in starts]
+    rounds_ = [("second", "third"), *zip(starts, easy)]                                                     # three networks, before and after a round like the job
+    highest = lambda which: max(x["dots_px"] for r in which for x in healthy[r])
+    if min(from_one) < many - 1 or min(ahead(a, b) for a, b in rounds_) < len(roads) or any(x["bad"] for r in runs for x in healthy[r]) or max(rest("flat"), rest("flat_2")) >= min(rest(r) for r in starts):
+        raise SystemExit("one_road(): the sentences below don't fit these numbers any more")
+    out = {"roads": roads, "one": one, "many": many, "checks": len(healthy["third"]), "from_one": from_one, "line": round(strong["third"], 2), "seen": {r: round(v, 4) for r, v in seen.items()}, "room": {r: [round(room(r), 2), round(rest(r), 2)] for r in q},
+           "by_checks": round(by_checks, 5), "by_roads": [round(low, 4), round(high, 4)], "worth": round(worth_it), "turned": n, "per_road": {r: [round(a / b, 3) for a, b in pairs[r]] for r in runs}, "ahead": [ahead(a, b) for a, b in zip(hard, easy)],
+           "readings": {r: [[x["dots_px"] for x in healthy[r] if x["road"] == k] for k in roads] for r in runs}}
+    one_road_picture(out)
+    share_of = lambda r: f"{100 * seen[r]:.0f}%"
+    return out, ("### Ten roads, or one?\n\nI looked at this after the result.\n\n"
+                 f"**The leap for the light didn't seem to come back.** The tested network had gone from {room('second'):.2f} to {room('third'):.2f} times. The same kind of round now went " + " and ".join(f"from {room(a):.2f} to {room(b):.2f}" for a, b in rounds_[1:]) + ". So I asked where that number comes from.\n\n"
+                 "![Healthy checks of the tested network, road by road. The highest ones are all on one road](../docs/one_road.svg)\n\n"
+                 f"**From one road.** The bar has to stand above 19 of 20 healthy checks, so the {many} highest of {out['checks']} decide. In all {len(runs)} networks, {min(from_one)} or {max(from_one)} of those {many} come from the same road. I thought I was measuring ten.\n\n"
+                 f"**Many checks, few roads.** The tested network noticed {share_of('third')} of {n:,} turns of half a degree that matter. By the book that's good to ±{100 * by_checks:.1f} points (D2L 4.6.1, page 149). But the formula wants examples that have nothing to do with each other (D2L 3.6.1, page 113), and two checks on one road have a lot in common. If I draw whole roads at random instead, it's {100 * low:.0f}% to {100 * high:.0f}%. So {n:,} checks tell me as much as some {round(worth_it, -1):.0f} separate ones would. In the blind test I had counted roads from the start. Here I forgot.\n\n"
+                 f"**Counted by roads, it did come back.** At the bar that the light really has, 5 pixels, a round like the job makes all three networks notice more, and on every one of the ten roads: " + ", ".join(f"{share_of(a)} became {share_of(b)}" for a, b in rounds_) + f". After hard examples it's {share_of(hard[0])} and {share_of(hard[1])}, and that's behind on {ahead(hard[0], easy[0])} and {ahead(hard[1], easy[1])} of the ten. "
+                 f"The network hasn't just become louder. No healthy camera raises a false alarm, and the highest healthy reading is {highest(easy):.1f} pixels, against {highest(hard):.1f} after hard examples.\n\n"
+                 f"So the next network practises hard first, and then like the job. The verdict on even turns used the same number, but it doesn't hang on that road: without it, they are even further behind, with {rest('flat'):.2f} and {rest('flat_2'):.2f} against {rest(starts[0]):.2f} and {rest(starts[1]):.2f}. From now on, a number only counts here if it holds road by road.\n")
+
+
+def one_road_picture(o, run="third"):
+    """docs/one_road.svg: every healthy check of the tested network, road by road, in the order in which it drove."""
+    text = lambda x, y, words, extra="": f'<text x="{x:.0f}" y="{y:.0f}" {extra}>{words}</text>'
+    grey, left, right, top, high = 'fill="#a9aeae"', 60, 900, 104, 290
+    each, Y = (right - left) / len(o["roads"]), lambda v: top + (4 - v) / 4 * high
+    line = sum(sorted((v for q in o["readings"][run] for v in q), reverse=True)[o["many"] - 1:o["many"] + 1]) / 2      # between the last of the highest and the next one
+    drawn = [text(left, 40, "Ten roads, and one of them sets the bar", 'font-size="22" font-weight="600"'), text(left, 66, "every dot is a check with a healthy camera: how far off the network thinks it is, in pixels", grey)]
+    drawn += [f'<line x1="{left}" x2="{right}" y1="{Y(v):.0f}" y2="{Y(v):.0f}" stroke="#2f3537"/>{text(left - 10, Y(v) + 5, v, f"text-anchor='end' {grey}")}' for v in range(5)]
+    drawn += [f'<line x1="{left}" x2="{right}" y1="{Y(line):.0f}" y2="{Y(line):.0f}" stroke="#ff8a5c" stroke-width="2" stroke-dasharray="3 7"/>', text(right, Y(line) + 24, "19 of 20 checks lie below this line", 'text-anchor="end"')]
+    for i, (k, q) in enumerate(zip(o["roads"], o["readings"][run])):
+        at = lambda j: left + (i + 0.14 + 0.72 * (j / max(1, len(q) - 1))) * each
+        drawn += [f'<path d="{"".join(f"M{at(j):.0f} {Y(v):.0f}h0" for j, v in enumerate(q) if (v >= line) == loud)}" stroke="{colour}" stroke-width="8" stroke-linecap="round"/>' for loud, colour in ((False, "#5cc8ff"), (True, "#ff8a5c")) if any((v >= line) == loud for v in q)]
+        drawn += [text(left + (i + 0.5) * each, top + high + 28, k[-4:], f'text-anchor="middle" {"font-weight=\'600\' fill=\'#ff8a5c\'" if k == o["one"] else grey}')]
+    i = o["roads"].index(o["one"])
+    drawn += [text(left + (i + 1) * each + 4, Y(3.6) + 5, f"the {o['many']} highest", 'font-weight="600" fill="#ff8a5c"'), text((left + right) / 2, top + high + 54, "the number of the road, 26 September. The last one is from the 29th", f'text-anchor="middle" {grey}')]
+    (ROOT / "docs/one_road.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 930 474" font-family="Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f3f1ec"><rect width="930" height="474" rx="12" fill="#0f1112"/>' + "".join(drawn) + "</svg>\n")
+
+
+def asked(net, last):
+    """The table in net/README.md: every question I put to the network afterwards, what I had written down before the runs, and what came out."""
+    even, after, roads, tricks = timid()[0]["cured"], rounds()[0], one_road()[0], ablation()[0]
+    middle = lambda v: sum(v) / len(v)
+    rule, came = net["worth"]["rule"], {n: middle([x[0] for x in v]) for n, v in net["worth"]["runs"].items()}
+    two = lambda v: " and ".join(f"{x:.2f}°" for x in v)
+    lean = last["lean"]["2011_09_26"]
+    if even["judged"] != "wrong" or after["judged"] != "both" or came[7] > 0.8 * rule[7] or net["detail"]["worse"] >= 1.25 or min(tricks["each vote weighted by its σ"]) < min(tricks["the loss as it is in the book"]):
+        raise SystemExit("asked(): the words in the table don't fit these numbers any more")
+    return table(["I asked", "Written down before the runs", "What came out"], [
+        ["[Why does it see too little of a small turn?](questions.md#why-is-it-so-timid)", "Because of the turns it practised with. With even ones it would see 100% of a tilt.", f"**I was wrong.** Where it's unsure it still sees only {100 * middle([even['unsure'][r] for r in ('flat', 'flat_2')]):.0f}%. Its patches listen to their neighbours, which flattens a tilt, and hard practice adds to it."],
+        ["[More practice, or easier practice?](questions.md#more-practice-or-easier-practice)", "If hard examples bring at most 30% of the gain, it's the easier ones. From 70% it's simply more practice.", f"**Both.** They bring {100 * after['part']:.0f}%."],
+        ["[Does that help the light?](questions.md#ten-roads-or-one)", "Nothing. I looked afterwards.", f"**Yes**, in three networks, on all {len(roads['roads'])} roads. My first measure had missed it: one road decided it."],
+        ["[Would more roads help?](questions.md#would-more-roads-help)", f"With 14 roads instead of 27 it would be off by {rule[14]:.2f}°, with 7 by {rule[7]:.2f}°.", f"**I was wrong.** It's {came[14]:.2f}° and {came[7]:.2f}°. More streets of the same kind change little."],
+        ["[Would a sharper photo help?](questions.md#would-a-sharper-photo-help)", "Only if half the detail makes it at least 25% worse.", f"**No.** It's {100 * (net['detail']['worse'] - 1):.0f}% worse. That saved me a rebuild and a night."],
+        ["[Does a loss with more patience help?](questions.md#a-trick-that-didnt-help)", "Nothing.", f"**No.** It's off by {two(tricks['each vote weighted by its σ'])} with it, and by {two(tricks['the loss as it is in the book'])} without."],
+        ["[Is a part of the error KITTI's?](questions.md#is-a-part-of-the-error-kittis)", f"Then rules and network lean the same way again, on {lean['drives']} new roads of the same day.", f"**Probably.** The network did on {lean['right'][1]}, the rules on {'all ' if lean['right'][0] == lean['drives'] else ''}{lean['right'][0]}."],
+    ])
+
+
 def timid():
     """Why the network reads small turns too small: what timid.py measured, beside what the loss and the practice turns ask for."""
     file = RESULTS / "net/timid.json"
@@ -1353,8 +1433,9 @@ def main():
         if "time" in net:
             spent = net["time"]["int8"]
             facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
-        fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "lean": leaning(rehearsed, last), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
-                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "ablation": ablation()[1], "worth": worth_table, "detail": detail_said, "clear": cautious(THIRD, last) if last else f"With a clean lens it would change no check: even {rehearsed['together']['stretch']} times as wide, the margin was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5.", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
+        fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
+                                         "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "clear": cautious(THIRD, last) if last else f"With a clean lens it would change no check: even {rehearsed['together']['stretch']} times as wide, the margin was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5.", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
+        fill(ROOT / "net/questions.md", {"ablation": ablation()[1], "timid": timid()[1], "listening": listening()[1], "rounds": rounds()[1], "one_road": one_road()[1], "worth": worth_table, "detail": detail_said, "lean": leaning(rehearsed, last)})
     if last:
         text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", newer(last["again"], "../net/README.md"), *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x), "### With the bar at other heights\n", "Worked out after the results were read. 5 pixels is the height that was tested.\n", moved_table]
     if rehearsed:
@@ -1401,7 +1482,7 @@ def main():
             news = (f"I ran four versions on {len(last['drives'])} recorded drives from [KITTI](https://www.cvlibs.net/datasets/kitti/), a public dataset of drives around Karlsruhe, {last['minutes']:.0f} minutes in all. Nobody had looked at these drives before. "
                     f"First nothing was wrong with the camera, so every alarm is a false one. Then I turned the camera by half a degree, in software, and counted how many checks notice.\n\n![Four versions, one dot each with its range](docs/third.svg)\n\n{verdict(last)}\n{newer(last['again'], 'net/README.md')}")
             net_half, net_false, rules_half = last["network"]["half_that_matters"], last["network"]["alarms"][2], last["repaired"]["half_that_matters"]
-            fill(ROOT / "net/README.md", {"blind": f"There it raised {net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'} in {net_false['minutes']:.0f} minutes on watch. It noticed {net_half['part']} of {net_half['whole']} turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).\n", "promise": promise(last), "moved": moved_said, "timid": timid()[1], "listening": listening()[1], "rounds": rounds()[1], "wait": waiting(last["moved"]["wait"]), "again": again_said})
+            fill(ROOT / "net/README.md", {"blind": f"There it raised {net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'} in {net_false['minutes']:.0f} minutes on watch. It noticed {net_half['part']} of {net_half['whole']} turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).\n", "promise": promise(last), "moved": moved_said, "asked": asked(net, last), "wait": waiting(last["moved"]["wait"]), "again": again_said})
             fill(ROOT / "knock/third_test.md", {"kept": kept(last)})
             fill(ROOT / "README.md", {"outcome": f"each raised {net_false['events']} false alarms in {net_false['minutes']:.0f} minutes, where my first version raised {last['old']['alarms'][2]['events']}. The rules notice small knocks a little better: {100 * rules_half['part'] / rules_half['whole']:.0f}% of the half-degree turns that matter, against {100 * net_half['part'] / net_half['whole']:.0f}%."})
         else:

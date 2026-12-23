@@ -1,5 +1,5 @@
 443 frames, 20 checks -> /tmp/opencode/t.csv
 no alarm raised
-RESULT,2011_09_26_drive_0009_sync,443,0,-1,-1,20,0,0.070683
-read and draw: 16.7026 ms, the slowest in a hundred 19.1708 ms
-network: 34.2297 ms, the slowest in a hundred 40.2019 ms
+RESULT,2011_09_26_drive_0009_sync,443,0,-1,-1,20,0,0.0725856
+read and draw: 16.6518 ms, the slowest in a hundred 18.2194 ms
+network: 33.6105 ms, the slowest in a hundred 38.4534 ms
