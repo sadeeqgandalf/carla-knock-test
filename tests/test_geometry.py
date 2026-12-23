@@ -66,6 +66,18 @@ def test_intrinsics_match_kitti():
     assert (K[0, 2], K[1, 2]) == (620.5, 187.0)
 
 
+def test_the_sweep_correction_never_lifts_a_point():
+    """The GPS unit once said that the car falls at 6 m/s. See knock/falling_car.md."""
+    pytest.importorskip("PIL")
+    from net.prepare import at_photo_time
+    motion = np.zeros(30)
+    motion[8:11], motion[19] = (4, 0.1, -6.2), 0.05
+    points = np.array([[10.0, 8.0, -1.0], [10.0, -8.0, 0.5]])
+    moved = at_photo_time(points, motion)
+    assert np.array_equal(moved[:, 2], points[:, 2])                    # as high as before
+    assert abs(moved[:, :2] - points[:, :2]).min() > 0.001              # but moved along with the car
+
+
 def test_scan_order_starts_ahead_and_goes_round_the_left():
     az = np.radians([-90, 10, 170, -1, 90, -170])
     points = np.stack([np.cos(az), np.sin(az), 0 * az], 1)

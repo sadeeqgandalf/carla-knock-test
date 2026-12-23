@@ -233,7 +233,12 @@
     </div>
     <svg id="kerb" class="closeup" role="img" aria-label="Close-up of a kerb on a real road. Rows of laser dots lie on the pavement just behind the edge, and move further from it with the switch"></svg>
     <p class="verdict" id="kerb-says" aria-live="polite"></p>
-    <p class="note">With that one step switched off, this road stays quiet. I don't count that as a fix yet: I found it by looking at a test drive, so it has to prove itself on new roads. On the other road, an old street with houses and parked cars close by, I haven't found the cause. My first version had been quiet there.</p>
+    <p class="note">With that one step switched off, this road stays quiet. I don't count that as a fix yet: I found it by looking at a test drive, so it has to prove itself on new roads.</p>
+
+    <h3>The car that fell</h3>
+    <p class="lead">The other road is a narrow street in an old town. For a long time I couldn't find the cause. Then I noticed that every network I had trained read the same tilt there as my rules. The two work in completely different ways, and all they share is what they are fed. So I read every number that goes in. To take the car's own motion out of the scan I need its speed, and that comes from a GPS unit. On this road it says that the car is falling.</p>
+    <svg id="fall" role="img" aria-label="Height along the drive. By the GPS unit the car falls by 176 metres in half a minute, by its own nose the street is almost level."></svg>
+    <p class="note" id="fall-note"></p>
     <p class="lead">Nobody can write down by hand everything there is to see in a street. That's when I let a network learn it: <a href="#live">the one at the top</a>.</p>
   </section>
 

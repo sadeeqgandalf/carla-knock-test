@@ -12,6 +12,8 @@ Planned in [knock/third_test.md](../knock/third_test.md) before any of the drive
 
 The network's file in this repository is newer than the one in the test, because the tested one gives other answers on older processors. On the same 19 roads the newer one raises 3 false alarms instead of 2, and notices 87% of the half-degree turns that matter. [Why it changed](../net/README.md#the-same-file-another-answer)
 
+The program is newer too. It no longer believes the GPS unit when it says that the car climbs or falls. On these roads that takes one false alarm away from the version with six fixes, and the others stay as they are. [The car that fell](../knock/falling_car.md)
+
 |  | first version | all six fixes | repaired rules | network |
 |---|---|---|---|---|
 | **Nothing is wrong.** False alarms | **31** in 50 minutes on watch | **2** in 47 minutes on watch | **2** in 47 minutes on watch | **2** in 47 minutes on watch |
@@ -213,6 +215,8 @@ Run after the test, to explain them and not to choose anything.
 |---|---|---|
 | 2011_09_26 0070 | **false alarm**, 2 of 23 checks bad | quiet, 0 of 23 checks bad |
 | 2011_09_26 0093 | **false alarm**, 5 of 24 checks bad | **false alarm**, 6 of 24 checks bad |
+
+For the one on 0093 the reason turned up much later. The GPS unit says there that the car is falling, and the program believed it: [the car that fell](../knock/falling_car.md).
 
 ## First blind test: fifteen KITTI drives
 

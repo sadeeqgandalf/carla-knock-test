@@ -36,11 +36,20 @@ def calibration(day):
 
 
 def at_photo_time(dots, motion):
-    """The lidar turns clockwise in 0.1 s and looks straight ahead when the photo is taken. Same as correct_sweep() in C++."""
+    """The lidar turns clockwise in 0.1 s and looks straight ahead when the photo is taken. Same as correct_sweep() in C++.
+
+    Only the speed ahead and to the side counts. A car goes where its nose points, so in its own frame it doesn't rise. The GPS unit
+    has a number for that as well, measured from the earth, and in narrow streets it can be 7 m/s wrong: knock/falling_car.md."""
     t = -np.arctan2(dots[:, 1], dots[:, 0]) * 0.1 / (2 * np.pi)
     c, s = np.cos(motion[19] * t), np.sin(motion[19] * t)
     x, y, z = dots[:, 0], dots[:, 1], dots[:, 2]
-    return np.stack([c * x - s * y, s * x + c * y, z], 1) + motion[8:11] * t[:, None]
+    return np.stack([c * x - s * y, s * x + c * y, z], 1) + np.append(motion[8:10], 0) * t[:, None]
+
+
+def lost(motions):
+    """On how many photos does the GPS unit say that the car climbs or falls, although its nose points somewhere else? More than 1 m/s apart.
+    The gyros measure the nose, so they can catch the GPS. Column 24 is how sure the unit is of its speed, and it can be sure and 7 m/s wrong."""
+    return int((abs(motions[:, 10] + motions[:, 8] * np.tan(motions[:, 4])) > 1).sum())       # a nose down counts as plus
 
 
 def half(photo):
@@ -71,7 +80,7 @@ def prepare(job):
     drive, out = job
     name = drive.name.removesuffix("_sync")
     if (out / f"{name}.json").exists():
-        return name, 0
+        return name, 0, 0
     K, R, t = calibration(drive.parent)
     scans = sorted((drive / "velodyne_points/data").glob("*.bin"))
     frames = [s.stem for s in scans if (drive / f"image_02/data/{s.stem}.png").exists()]
@@ -80,22 +89,22 @@ def prepare(job):
     photos = np.lib.format.open_memmap(out / f"{name}.photos.part.npy", "w+", np.uint8, (len(frames), size[1], size[0]))
     dots = np.lib.format.open_memmap(out / f"{name}.dots.part.npy", "w+", np.int16, (len(frames), MOST_DOTS, 4))
     count, speed, rng = [], [], np.random.default_rng(0)
+    motions = np.array([np.loadtxt(drive / f"oxts/data/{frame}.txt") for frame in frames])
     for i, frame in enumerate(frames):
         photos[i] = half(Image.open(drive / f"image_02/data/{frame}.png"))
-        motion = np.loadtxt(drive / f"oxts/data/{frame}.txt")
-        p, shine = dots_of(np.fromfile(drive / f"velodyne_points/data/{frame}.bin", np.float32).reshape(-1, 4), motion, R, t)
+        p, shine = dots_of(np.fromfile(drive / f"velodyne_points/data/{frame}.bin", np.float32).reshape(-1, 4), motions[i], R, t)
         if len(p) > MOST_DOTS:
             keep = np.sort(rng.choice(len(p), MOST_DOTS, replace=False))
             p, shine = p[keep], shine[keep]
         dots[i, :len(p), :3] = np.round(p / UNIT)
         dots[i, :len(p), 3] = np.round(shine * 255)
         count.append(len(p))
-        speed.append(float(np.linalg.norm(motion[8:11])))
+        speed.append(float(np.linalg.norm(motions[i, 8:10])))
     del photos, dots
     for kind in ("photos", "dots"):
         (out / f"{name}.{kind}.part.npy").rename(out / f"{name}.{kind}.npy")
     (out / f"{name}.json").write_text(json.dumps({"name": name, "frames": frames, "K": half_lens(K, wide, high).tolist(), "count": count, "speed": speed}))
-    return name, len(frames)
+    return name, len(frames), lost(motions)
 
 
 if __name__ == "__main__":
@@ -113,5 +122,5 @@ if __name__ == "__main__":
     drives = [found[n] for n in names]
     a.out.mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor(a.jobs) as pool:
-        for name, n in pool.map(prepare, [(d, a.out) for d in drives]):
-            print(name, n, flush=True)
+        for name, n, wrong in pool.map(prepare, [(d, a.out) for d in drives]):
+            print(name, n, f"photos. On {wrong} of them the GPS unit has the car climb or fall where its nose doesn't point. See knock/falling_car.md" if wrong else "photos", flush=True)

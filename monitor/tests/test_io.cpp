@@ -161,13 +161,13 @@ TEST(KittiDrive, FramesReadFromDiskScoreTheSameAsFramesBuiltInMemory) {
 
 namespace {
 
-/// A drive that is only motion files: speed in m/s for each frame, ten a second.
-KittiDrive drive_with_speeds(const cdm::testing::TempDir& dir, const std::vector<double>& speeds) {
+/// A drive that is only motion files: speed in m/s for each frame, ten a second. The GPS unit may claim that the car climbs or falls as well.
+KittiDrive drive_with_speeds(const cdm::testing::TempDir& dir, const std::vector<double>& speeds, double upwards = 0.0) {
   KittiDrive drive;
   for (std::size_t i = 0; i < speeds.size(); ++i) {
     const std::string path = dir.file(std::to_string(i) + ".txt");
     std::ofstream out(path);
-    for (int column = 0; column < 30; ++column) out << (column == 8 ? speeds[i] : 0.0) << ' ';
+    for (int column = 0; column < 30; ++column) out << (column == 8 ? speeds[i] : column == 10 ? upwards : 0.0) << ' ';
     drive.image_paths.push_back("unused");
     drive.scan_paths.push_back("unused");
     drive.motion_paths.push_back(path);
@@ -196,6 +196,19 @@ TEST(ChooseFrames, SlowDrivingWaitsUntilTheCarHasMoved) {
   const cdm::testing::TempDir dir("gate_slow");
   EXPECT_EQ(choose_frames(drive_with_speeds(dir, std::vector<double>(21, 2.5)), 0, 1, 1.0),
             (std::vector<std::size_t>{0, 4, 8, 12, 16, 20}));
+}
+
+TEST(ChooseFrames, AParkedCarThatSeemsToFallIsStillParked) {
+  const cdm::testing::TempDir dir("gate_fall");
+  EXPECT_EQ(choose_frames(drive_with_speeds(dir, std::vector<double>(50, 0.0), -6.2), 0, 1, 1.0), (std::vector<std::size_t>{0}));
+}
+
+TEST(KittiMotion, ACarDoesNotFallWhateverTheGpsSays) {
+  // In a narrow street KITTI's unit said for half a minute that the car goes down at 6 m/s. The sweep correction believed it,
+  // and every healthy check read as tilted: knock/falling_car.md.
+  const cdm::testing::TempDir dir("fall");
+  const KittiDrive drive = drive_with_speeds(dir, {4.0}, -6.2);
+  EXPECT_EQ(read_kitti_motion(drive.motion_paths[0]).velocity, Eigen::Vector3f(4.f, 0.f, 0.f));
 }
 
 TEST(ChooseFrames, TheGateNeedsMotionFiles) {

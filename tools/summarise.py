@@ -720,9 +720,97 @@ def one_road_picture(o, run="third"):
     (ROOT / "docs/one_road.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 930 474" font-family="Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f3f1ec"><rect width="930" height="474" rx="12" fill="#0f1112"/>' + "".join(drawn) + "</svg>\n")
 
 
+def falling():
+    """The car that fell: what came out of the four predictions in knock/falling_car.md. The sweep correction no longer believes the GPS unit when it says that the car climbs or falls.
+    Gives the whole story for that page, the short one for net/questions.md, and a chart."""
+    new, one, nets = RESULTS / "falling", "2011_09_26_drive_0093", ("third", "plain_job", "plain_2_job")
+    listed = lambda name: [d for d in (ROOT / "knock" / name).read_text().split() if "_drive_" in d]
+    roads, blind = listed("blind_drives_2.txt"), listed("blind_drives_3.txt")
+    mean = lambda v: sum(v) / len(v)
+    folders = {"before": (RESULTS / "rehearsal", RESULTS / "blind3", RESULTS / "net"), "after": (new / "rehearsal", new / "blind3", new / "net")}
+    q = {when: {r: words(net / f"even_{r}.csv") for r in ("second", "third", "plain", "plain_2", "plain_hard", "plain_2_hard", "plain_job", "plain_2_job", "flat", "flat_2")} for when, (_, _, net) in folders.items()}
+    healthy = lambda when, r, d: [x for x in q[when][r] if x["knock"] == "nothing wrong" and x["road"] == d]
+    by_net = lambda when, r, d: mean([x["rz"] for x in healthy(when, r, d)])                               # how far a network reads this road as tilted, on average over its checks
+    by_rules = lambda when, d, v="repaired": mean([-r["err_rz"] for r in rows(folders[when][0] / f"{v}/{d}.csv")])      # the program writes the correction, so the sign is the other one
+    lean = {when: {"rules": by_rules(when, one), **{r: by_net(when, r, one) for r in nets}} for when in q}
+    others = [d for d in roads if d != one]
+    moved_ = max([abs(by_rules("after", d) - by_rules("before", d)) for d in others] + [abs(by_net("after", r, d) - by_net("before", r, d)) for d in others for r in nets])
+    lit = lambda when, test, v: [d for d in (roads, blind)[test] if lights(rows(folders[when][test] / f"{v}/{d}.csv"))[0]]
+    alarms = {v: [lit(when, 1, v) for when in q] for v in ("final", "repaired", "network")}
+    gone, second = "2011_09_30_drive_0028", [lit(when, 0, "final") for when in q]
+    held = [max(abs(x) for x in lean["after"].values()) < 0.1, moved_ < 0.03, gone in alarms["final"][0] and gone not in alarms["final"][1], all(alarms[v][0] == alarms[v][1] for v in ("repaired", "network"))]
+    gps = {r["drive"]: {k: v if k == "drive" else float(v or 0) for k, v in r.items()} for r in csv.DictReader(open(new / "gps.csv"))}
+    along = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(open(new / f"{one}.csv"))]
+    rest = [o for d, o in gps.items() if d != one]
+    steady = median(o["ahead_off"] for o in rest)
+    room = {when: for_the_light(v)[2] for when, v in q.items()}
+    gain = [room["after"](r) - room["before"](r) for r in q["after"]]
+    repair = mean(gain)
+    asked_again = json.loads((new / "net/timid.json").read_text())["nets"]
+    closer = lambda kind: mean([below(asked_again[r]["tilt"]) - below(asked_again[r + kind]["tilt"]) for r in ("plain", "plain_2")])
+    part = closer("_hard") / closer("_job")                                                                 # the rule of rounds(), with the right dots
+    rounds_ = [("second", "third"), ("plain", "plain_job"), ("plain_2", "plain_2_job")]                     # three networks, before and after a round like the job
+    practice = mean([room["after"](b) - room["after"](a) for a, b in rounds_])
+    many = len([x for x in q["after"]["third"] if x["knock"] == "nothing wrong"]) // 20 + 1
+    highest = lambda when, r: {x["road"] for x in sorted((x for x in q[when][r] if x["knock"] == "nothing wrong"), key=lambda x: -x["dots_px"])[:many]}
+    from_roads = [len(highest("after", r)) for r in q["after"]]
+    first = rows(RESULTS / f"rehearsal/old/{one}.csv")
+    back = min(along, key=lambda r: r["ahead"])
+    if (not all(held) or len(second[0]) != 2 or second[1] != [d for d in second[0] if d != one] or len(alarms["final"][0]) != 2 or any(b <= a for a, b in [(room["after"](a), room["after"](b)) for a, b in rounds_])
+            or repair <= practice or not 0.3 < part < 0.7 or min(from_roads) != 3 or any(r["exceeds"] for r in first) or max(room["after"](r) for r in ("flat", "flat_2")) >= min(room["after"](r) for r in ("plain", "plain_2")) or min(gain) <= 0):
+        raise SystemExit("falling(): the sentences below don't fit these numbers any more")
+    out = {"one": one, "lean": {when: {k: round(v, 3) for k, v in o.items()} for when, o in lean.items()}, "moved": round(moved_, 4), "held": held, "alarms": {v: [len(x) for x in o] for v, o in alarms.items()}, "second": [len(x) for x in second],
+           "room": {r: [round(room[when](r), 2) for when in q] for r in q["after"]}, "repair": round(repair, 3), "practice": round(practice, 3), "gps": {k: v for k, v in gps[one].items() if k != "drive"}, "steady": steady, "part": round(part, 2), "along": along,
+           "tilt": {when: {"rules": [[r["last_frame"], -r["err_rz"]] for r in rows(folders[when][0] / f"repaired/{one}.csv")], "network": [[r["last_frame"], -r["err_rz"]] for r in rows(folders[when][0] / f"network/{one}.csv")]} for when in q}}
+    falling_picture(out)
+    show, nil = lambda x: degrees(x), lambda n: "none" if n == 0 else n
+    lines = [["repaired rules", show(lean["before"]["rules"]), show(lean["after"]["rules"])]] + [[name, show(lean["before"][r]), show(lean["after"][r])] for r, name in zip(nets, ("network in the blind test", "second network", "third network"))]
+    three = ", ".join(f"{room['after'](a):.2f} became {room['after'](b):.2f}" for a, b in rounds_)
+    worst = max(rest, key=lambda o: o["odd"])
+    whole = (f"**All four held.**\n\n1. The lean on 0093 is gone.\n\n{table(['Tilt that it reads on 0093, nothing wrong', 'before', 'after'], lines)}\n"
+             f"2. On the other nine check roads no reading moves by more than {moved_:.3f}°.\n3. The false alarm on 0028 is gone.\n4. The rules still raise {len(alarms['repaired'][1])} false alarms in the third test and the network {len(alarms['network'][1])}, on the same roads as before.\n\n"
+             "![Left: by the GPS unit the car falls by 176 metres, by its own nose the street is almost level. Right: the tilt that rules and network read along the drive, before and after the repair](../docs/falling.svg)\n\n"
+             f"**And one that I hadn't predicted.** In the [second blind test](../results/README.md#second-blind-test-ten-kitti-drives) the version with six fixes still raised two false alarms. One of them was on 0093, and it's gone as well. So of its {len(second[0]) + len(alarms['final'][0])} false alarms in the two tests, {len(second[0]) + len(alarms['final'][0]) - len(second[1]) - len(alarms['final'][1])} came from this one number.\n\n"
+             f"**I had let it in myself.** My first version doesn't correct the sweep at all, and on this road it reads {show(mean([-r['err_rz'] for r in first]))}, without a single bad check. The correction was right, and it does more good than harm. But with it the program began to believe a new number, and I never asked how good that number is.\n\n"
+             "## Could I have known?\n\n"
+             f"**The unit isn't always right about itself.** On 0093 it calls its speed good to {gps[one]['says_mps']:.1f} m/s, typically, and there it's 6 off. On {gone[-4:]} it says {gps[gone]['odd_says_mps']:.1f} at most where it's up to {gps[gone]['up_most']:.0f} off. So its own margin would have caught only one of the two.\n\n"
+             f"**Its own gyros know better.** They measure where the nose points, and a car goes there. On {gps[one]['odd']:.0f} of the {gps[one]['photos']:.0f} photos of 0093 the speed upwards is more than 1 m/s away from that, and on {gps[gone]['odd']:.0f} of the {gps[gone]['photos']:,.0f} of {gone[-4:]}. "
+             + f"[prepare.py](../net/prepare.py) now checks this before it makes a single training example, and names the drives where it doesn't fit.\n\n"
+             f"**The laser knows the speed as well.** Walls stand still. So I laid each scan on one from half a second before and looked how far the walls had moved ([gps.py](gps.py)). On a typical drive the laser and the GPS unit agree to {steady:.2f} m/s. On 0093 they're {gps[one]['ahead_off']:.1f} apart, and for a few seconds the unit has the car going backwards at {abs(back['ahead']):.0f} m/s, while it was driving ahead at {back['ahead_by_laser']:.0f}. "
+             "So its speed ahead is wrong there too, and the repair leaves that as it is. It does little harm: at that place the networks are off by less than a pixel. But a better light would get its speed from the wheels, or from the laser itself.\n")
+    short = (f"I had blamed the networks. All of them read this road as tilted by about 0.3°. Then I looked up what the rules read there: {abs(lean['before']['rules']):.2f}°, in the same direction. The rules have never learned anything, so they can't share a bad habit with a network. All they share is what they are fed.\n\n"
+             "![Left: by the GPS unit the car falls by 176 metres, by its own nose the street is almost level. Right: the tilt that rules and network read along the drive, before and after the repair](../docs/falling.svg)\n\n"
+             "**KITTI's GPS unit says that the car is falling**, at 6 metres per second, in a street of an old town. The laser turns while the car drives, so I move its points by the car's speed. A false speed upwards lifts the points on one side and lowers them on the other, and that looks just like a tilt. So the networks had read their input correctly. The input was wrong.\n\n"
+             f"**Written down before the runs:** without that number, the lean on this road falls below 0.1°, and on the other nine nothing moves by more than 0.03°. It's {max(abs(v) for v in lean['after'].values()):.2f}° at most now, and {moved_:.2f}°. [The whole story](../knock/falling_car.md)\n\n"
+             f"**None of my answers changes, but now I can see them better.** I asked the same ten networks again, with the right dots and without any new practice. Hard examples still bring {100 * part:.0f}% of the gain, and even turns are still worse for the light. But the {many} highest healthy readings come from three or {('four', 'five', 'six')[max(from_roads) - 4]} roads now, not from one. And a round like the job shows in my first measure as well, for all three networks: {three}. One road with wrong data had drowned that out.\n\n"
+             f"On average, repairing one column brought the ten networks {repair:.2f} more room for the bar. A whole round of practice brings {practice:.2f}. That's for these ten roads: where the GPS works, the repair changes nothing. Even so, from now on I look at the data before I train.\n")
+    return out, whole, short
+
+
+def falling_picture(o):
+    """docs/falling.svg: the height of the car by its GPS unit and by its nose, and what was read as a tilt along the same drive."""
+    text = lambda x, y, words, extra="": f'<text x="{x:.0f}" y="{y:.0f}" {extra}>{words}</text>'
+    grey, bad_, good, top, high, seconds = 'fill="#a9aeae"', "#ff8a5c", "#5cc8ff", 104, 300, 0.1036
+    X = lambda photo, left: left + photo * seconds / 45 * 370
+    H, T = lambda m: top + (15 - m) / 200 * high, lambda v: top + (0.35 - v) / 1.15 * high
+    path = lambda points: " ".join(f"{x:.0f},{y:.0f}" for x, y in points)
+    drawn = [text(70, 40, "The GPS unit: the car is falling", 'font-size="22" font-weight="600"'), text(70, 66, "height on road 0093, in metres", grey), text(540, 40, "So everybody saw a tilt", 'font-size="22" font-weight="600"'), text(540, 66, "what they read with nothing wrong, in degrees", grey)]
+    drawn += [f'<line x1="70" x2="440" y1="{H(m):.0f}" y2="{H(m):.0f}" stroke="#2f3537"/>{text(60, H(m) + 5, str(m).replace("-", "−"), f"text-anchor='end' {grey}")}' for m in (0, -50, -100, -150)]
+    drawn += [f'<line x1="540" x2="910" y1="{T(v):.0f}" y2="{T(v):.0f}" stroke="{"#a9aeae" if v == 0 else "#2f3537"}"/>{text(530, T(v) + 5, f"{v:+.1f}".replace("+0.0", "0").replace("-", "−"), f"text-anchor='end' {grey}")}' for v in (0.2, 0, -0.2, -0.4, -0.6, -0.8)]
+    drawn += [text(X(s / seconds, left), top + high + 26, f"{s} s", f'text-anchor="middle" {grey}') for left in (70, 540) for s in (0, 15, 30, 45)]
+    drawn += [f'<polyline points="{path((X(r["photo"], 70), H(r["height_m"])) for r in o["along"])}" fill="none" stroke="{bad_}" stroke-width="4"/>', f'<polyline points="{path((X(r["photo"], 70), H(r["height_by_nose_m"])) for r in o["along"])}" fill="none" stroke="{good}" stroke-width="4"/>']
+    drawn += [text(112, H(-128), "by GPS", f'font-weight="600" fill="{bad_}"'), text(300, H(5) + 32, "by its own nose", f'font-weight="600" fill="{good}"')]
+    for when, colour in (("before", bad_), ("after", good)):
+        for who, dash in (("rules", ""), ("network", ' stroke-dasharray="2 8" stroke-linecap="round"')):
+            drawn.append(f'<polyline points="{path((X(f, 540), T(v)) for f, v in o["tilt"][when][who])}" fill="none" stroke="{colour}" stroke-width="4"{dash}/>')
+    drawn += [text(775, T(-0.66), "as the GPS says", f'font-weight="600" fill="{bad_}"'), text(800, T(0.17), "repaired", f'font-weight="600" fill="{good}"')]
+    drawn += [f'<line x1="540" x2="570" y1="{top + high + 52}" y2="{top + high + 52}" stroke="#f3f1ec" stroke-width="4"/>', text(580, top + high + 57, "the rules"), f'<line x1="680" x2="712" y1="{top + high + 52}" y2="{top + high + 52}" stroke="#f3f1ec" stroke-width="4" stroke-dasharray="2 8" stroke-linecap="round"/>', text(722, top + high + 57, "the network")]
+    (ROOT / "docs/falling.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 486" font-family="Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f3f1ec"><rect width="940" height="486" rx="12" fill="#0f1112"/>' + "".join(drawn) + "</svg>\n")
+
+
 def asked(net, last):
     """The table in net/README.md: every question I put to the network afterwards, what I had written down before the runs, and what came out."""
-    even, after, roads, tricks = timid()[0]["cured"], rounds()[0], one_road()[0], ablation()[0]
+    even, after, roads, fell, tricks = timid()[0]["cured"], rounds()[0], one_road()[0], falling()[0], ablation()[0]
     middle = lambda v: sum(v) / len(v)
     rule, came = net["worth"]["rule"], {n: middle([x[0] for x in v]) for n, v in net["worth"]["runs"].items()}
     two = lambda v: " and ".join(f"{x:.2f}°" for x in v)
@@ -733,6 +821,7 @@ def asked(net, last):
         ["[Why does it see too little of a small turn?](questions.md#why-is-it-so-timid)", "Because of the turns it practised with. With even ones it would see 100% of a tilt.", f"**I was wrong.** Where it's unsure it still sees only {100 * middle([even['unsure'][r] for r in ('flat', 'flat_2')]):.0f}%. Its patches listen to their neighbours, which flattens a tilt, and hard practice adds to it."],
         ["[More practice, or easier practice?](questions.md#more-practice-or-easier-practice)", "If hard examples bring at most 30% of the gain, it's the easier ones. From 70% it's simply more practice.", f"**Both.** They bring {100 * after['part']:.0f}%."],
         ["[Does that help the light?](questions.md#ten-roads-or-one)", "Nothing. I looked afterwards.", f"**Yes**, in three networks, on all {len(roads['roads'])} roads. My first measure had missed it: one road decided it."],
+        ["[Why does every network lean on that one road?](questions.md#why-that-one-road)", "If it's a false speed from the GPS unit, the lean falls below 0.1° without it, and nothing else changes much.", f"**The data was wrong, not the networks.** The tested one read {abs(fell['lean']['before']['third']):.2f}° there before, and {abs(fell['lean']['after']['third']):.2f}° now. The GPS unit had the car falling at 6 m/s."],
         ["[Would more roads help?](questions.md#would-more-roads-help)", f"With 14 roads instead of 27 it would be off by {rule[14]:.2f}°, with 7 by {rule[7]:.2f}°.", f"**I was wrong.** It's {came[14]:.2f}° and {came[7]:.2f}°. More streets of the same kind change little."],
         ["[Would a sharper photo help?](questions.md#would-a-sharper-photo-help)", "Only if half the detail makes it at least 25% worse.", f"**No.** It's {100 * (net['detail']['worse'] - 1):.0f}% worse. That saved me a rebuild and a night."],
         ["[Does a loss with more patience help?](questions.md#a-trick-that-didnt-help)", "Nothing.", f"**No.** It's off by {two(tricks['each vote weighted by its σ'])} with it, and by {two(tricks['the loss as it is in the book'])} without."],
@@ -940,8 +1029,12 @@ def newer(o, where):
         return ""
     first, second = o["alarms"]
     than = "" if first == second else f" instead of {first}"
+    as_it_is = sum(len(lights(rows(RESULTS / f"falling/now/{d}.csv"))[0]) for d in (ROOT / "knock" / THIRD["drives"]).read_text().split())      # the newer file in the newer program
+    if as_it_is != second:
+        raise SystemExit(f"newer(): with the program as it is now the network raises {as_it_is} false alarms, and the words below say that nothing changes")
     return (f"The network's file in this repository is newer than the one in the test, because the tested one gives other answers on older processors. On the same {o['roads']} roads the newer one raises {second} false alarms{than}, "
-            f"and notices {o['half'][1]:.0f}% of the half-degree turns that matter. [Why it changed]({where}#the-same-file-another-answer)\n")
+            f"and notices {o['half'][1]:.0f}% of the half-degree turns that matter. [Why it changed]({where}#the-same-file-another-answer)\n\n"
+            f"The program is newer too. It no longer believes the GPS unit when it says that the car climbs or falls. On these roads that takes one false alarm away from the version with six fixes, and the others stay as they are. [The car that fell]({where.replace('net/README.md', 'knock/falling_car.md')})\n")
 
 
 def cautious(test, out):
@@ -1297,7 +1390,7 @@ def blame():
     blame_picture(out)
     return out, ("**Where I went wrong.** I had taken the error on known roads for the part that more roads can't remove. But a network learns its practice roads by heart, so that number is far too good. There are three sources of error (UDL 8.2, page 122), and I should have asked each of them:\n\n"
                  f"- **Variance:** does it change from one training to the next? Hardly. Two networks with different random starts share {100 * twins['tilt']:.0f}% of their squared error in the tilt, and {100 * twins['sideways']:.0f}% sideways. So averaging several of them wouldn't help much either (UDL 9.3.2, page 146).\n"
-                 f"- **Noise:** is my label wrong? For the tilt, no. With nothing wrong, the networks read some roads as tilted from beginning to end, by up to {nets:.1f}°, and they agree with each other. The rules, which work in a completely different way, never read more than {math.ceil(100 * rules) / 100:.2f}° on those roads.\n"
+                 f"- **Noise:** is my label wrong? For the tilt, no. With nothing wrong, the networks read some roads as tilted from beginning to end, by up to {nets:.1f}°, and they agree with each other. The rules, which work in a completely different way, never read more than {math.ceil(100 * rules) / 100:.2f}° on those roads. (On one road the rules did agree with the networks. There the label was right too, but [the dots were wrong](#why-that-one-road).)\n"
                  "- **Bias:** what every network gets wrong that is made and trained like this one. That's what is left.\n\n"
                  f"What makes them lean I don't know yet. The road where they lean most has deep shade on one side, and a tilt can only be seen from both. So I lifted the shadows and asked again: {lean[1]:.2f}° on average instead of {lean[0]:.2f}°. It isn't the shade.\n\n"
                  "![Left: two networks miss the tilt of the same photos in the same way. Right: more practice roads help on the roads where the network does badly, and not on the others](../docs/blame.svg)\n\n"
@@ -1419,7 +1512,7 @@ def main():
     if last:
         last["moved"], moved_table, moved_said = moved(THIRD)
         last["again"], again_said = again(THIRD, AGAIN)
-    (ROOT / "docs/data/results.json").write_text(json.dumps({"speed": speed, "places": place_count, "walls": wall, "agreement": vote, "knocks": knock, "blind": first, "blind2": second, "rehearsal": rehearsed, "blind3": last, "network": net, "big": large, "straight": along,
+    (ROOT / "docs/data/results.json").write_text(json.dumps({"speed": speed, "places": place_count, "walls": wall, "agreement": vote, "knocks": knock, "blind": first, "blind2": second, "rehearsal": rehearsed, "blind3": last, "network": net, "big": large, "straight": along, "falling": {k: v for k, v in falling()[0].items() if k in ("along", "gps", "lean", "alarms", "second")},
                                                                "lasers": away and {"drives": away["all"]["drives"], "without": away["no lasers"], "with": away["all"]}}))
 
     text = ["# Every result\n", "Written by `tools/summarise.py` from the CSV files in this folder. A window is the 25 scenes that one check looks at.\n",
@@ -1435,7 +1528,7 @@ def main():
             facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
         fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
                                          "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "clear": cautious(THIRD, last) if last else f"With a clean lens it would change no check: even {rehearsed['together']['stretch']} times as wide, the margin was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5.", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
-        fill(ROOT / "net/questions.md", {"ablation": ablation()[1], "timid": timid()[1], "listening": listening()[1], "rounds": rounds()[1], "one_road": one_road()[1], "worth": worth_table, "detail": detail_said, "lean": leaning(rehearsed, last)})
+        fill(ROOT / "net/questions.md", {"ablation": ablation()[1], "timid": timid()[1], "listening": listening()[1], "rounds": rounds()[1], "one_road": one_road()[1], "falling": falling()[2], "worth": worth_table, "detail": detail_said, "lean": leaning(rehearsed, last)})
     if last:
         text += [f"## Third blind test: {len(last['drives'])} KITTI drives, {last['minutes']:.0f} minutes\n", f"Planned in [knock/third_test.md](../knock/third_test.md) before any of the drives was opened. {ranges}\n", newer(last["again"], "../net/README.md"), *(x for k in names if k in last_tables for x in (names[k], last_tables[k]) if x), "### With the bar at other heights\n", "Worked out after the results were read. 5 pixels is the height that was tested.\n", moved_table]
     if rehearsed:
@@ -1443,7 +1536,7 @@ def main():
     if second:
         text += ["## Second blind test: ten KITTI drives\n", *second_tables]
         if left_over():
-            text += ["## The two false alarms that are left\n", "Run after the test, to explain them and not to choose anything.\n", left_over()]
+            text += ["## The two false alarms that are left\n", "Run after the test, to explain them and not to choose anything.\n", left_over(), "For the one on 0093 the reason turned up much later. The GPS unit says there that the car is falling, and the program believed it: [the car that fell](../knock/falling_car.md).\n"]
     if first:
         text += ["## First blind test: fifteen KITTI drives\n", *first_tables]
     if away:
@@ -1484,6 +1577,7 @@ def main():
             net_half, net_false, rules_half = last["network"]["half_that_matters"], last["network"]["alarms"][2], last["repaired"]["half_that_matters"]
             fill(ROOT / "net/README.md", {"blind": f"There it raised {net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'} in {net_false['minutes']:.0f} minutes on watch. It noticed {net_half['part']} of {net_half['whole']} turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).\n", "promise": promise(last), "moved": moved_said, "asked": asked(net, last), "wait": waiting(last["moved"]["wait"]), "again": again_said})
             fill(ROOT / "knock/third_test.md", {"kept": kept(last)})
+            fill(ROOT / "knock/falling_car.md", {"fell": falling()[1]})
             fill(ROOT / "README.md", {"outcome": f"each raised {net_false['events']} false alarms in {net_false['minutes']:.0f} minutes, where my first version raised {last['old']['alarms'][2]['events']}. The rules notice small knocks a little better: {100 * rules_half['part'] / rules_half['whole']:.0f}% of the half-degree turns that matter, against {100 * net_half['part'] / net_half['whole']:.0f}%."})
         else:
             news = "The third blind test has been planned, and is not finished. Until then: [the first two](results/README.md).\n"

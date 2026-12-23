@@ -79,6 +79,22 @@ I looked at this after the result.
 So the next network practises hard first, and then like the job. The verdict on even turns used the same number, but it doesn't hang on that road: without it, they are even further behind, with 1.33 and 1.38 against 1.76 and 1.56. From now on, a number only counts here if it holds road by road.
 <!-- end one_road -->
 
+### Why that one road?
+
+<!-- begin falling -->
+I had blamed the networks. All of them read this road as tilted by about 0.3°. Then I looked up what the rules read there: 0.36°, in the same direction. The rules have never learned anything, so they can't share a bad habit with a network. All they share is what they are fed.
+
+![Left: by the GPS unit the car falls by 176 metres, by its own nose the street is almost level. Right: the tilt that rules and network read along the drive, before and after the repair](../docs/falling.svg)
+
+**KITTI's GPS unit says that the car is falling**, at 6 metres per second, in a street of an old town. The laser turns while the car drives, so I move its points by the car's speed. A false speed upwards lifts the points on one side and lowers them on the other, and that looks just like a tilt. So the networks had read their input correctly. The input was wrong.
+
+**Written down before the runs:** without that number, the lean on this road falls below 0.1°, and on the other nine nothing moves by more than 0.03°. It's 0.05° at most now, and 0.01°. [The whole story](../knock/falling_car.md)
+
+**None of my answers changes, but now I can see them better.** I asked the same ten networks again, with the right dots and without any new practice. Hard examples still bring 37% of the gain, and even turns are still worse for the light. But the 9 highest healthy readings come from three or four roads now, not from one. And a round like the job shows in my first measure as well, for all three networks: 1.56 became 2.01, 1.72 became 1.90, 1.63 became 1.79. One road with wrong data had drowned that out.
+
+On average, repairing one column brought the ten networks 0.31 more room for the bar. A whole round of practice brings 0.26. That's for these ten roads: where the GPS works, the repair changes nothing. Even so, from now on I look at the data before I train.
+<!-- end falling -->
+
 ## Would more roads help?
 
 Recording a road costs a driver half a day, so it pays to know before sending somebody out. I reasoned like this: the error on new roads has two parts. One is left even on roads it has practised on, and that's 0.20°. The other comes from having seen too few roads, and its square should shrink with 1/roads.
@@ -99,7 +115,7 @@ That rule makes a prediction, and it can be checked without driving anywhere: pr
 **Where I went wrong.** I had taken the error on known roads for the part that more roads can't remove. But a network learns its practice roads by heart, so that number is far too good. There are three sources of error (UDL 8.2, page 122), and I should have asked each of them:
 
 - **Variance:** does it change from one training to the next? Hardly. Two networks with different random starts share 91% of their squared error in the tilt, and 85% sideways. So averaging several of them wouldn't help much either (UDL 9.3.2, page 146).
-- **Noise:** is my label wrong? For the tilt, no. With nothing wrong, the networks read some roads as tilted from beginning to end, by up to 0.5°, and they agree with each other. The rules, which work in a completely different way, never read more than 0.08° on those roads.
+- **Noise:** is my label wrong? For the tilt, no. With nothing wrong, the networks read some roads as tilted from beginning to end, by up to 0.5°, and they agree with each other. The rules, which work in a completely different way, never read more than 0.08° on those roads. (On one road the rules did agree with the networks. There the label was right too, but [the dots were wrong](#why-that-one-road).)
 - **Bias:** what every network gets wrong that is made and trained like this one. That's what is left.
 
 What makes them lean I don't know yet. The road where they lean most has deep shade on one side, and a tilt can only be seen from both. So I lifted the shadows and asked again: 0.17° on average instead of 0.18°. It isn't the shade.

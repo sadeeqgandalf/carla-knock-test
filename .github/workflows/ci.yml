@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install numpy pytest
+      - run: pip install numpy pytest pillow
       - run: pytest tests
       - name: The settings are the ones the rule picks, and the reported numbers the ones in the result files
         run: |

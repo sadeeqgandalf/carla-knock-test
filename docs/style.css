@@ -101,6 +101,13 @@ button[aria-pressed="true"] { background: var(--text); color: var(--ground); bor
 .walk span:nth-child(2) { text-align: right; }
 .walk input { grid-column: 1 / -1; }
 #trap-score { display: block; width: 100%; height: auto; margin-top: 18px; overflow: visible; }
+#fall text { fill: var(--soft); font-size: 15px; }
+#fall .word { font-size: 17px; font-weight: 600; }
+#fall .axis { stroke: var(--line); }
+#fall .dom { fill: var(--line); }
+#fall path { fill: none; stroke-width: 4; }
+#fall path.gps { stroke: var(--turn); } #fall text.gps { fill: var(--turn); }
+#fall path.nose { stroke: var(--good); } #fall text.nose { fill: var(--good); }
 #trap-score text { fill: var(--soft); font-size: 15px; }
 #trap-score .word { font-size: 17px; font-weight: 600; }
 #trap-score .axis { stroke: var(--line); }

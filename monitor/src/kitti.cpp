@@ -118,8 +118,11 @@ SweepMotion read_kitti_motion(const std::string& oxts_path) {
   std::vector<double> v;
   for (double x; in >> x;) v.push_back(x);
   if (v.size() < 20) throw std::runtime_error("oxts file is too short: " + oxts_path);
-  SweepMotion motion;   // columns from oxts/dataformat.txt: 8 vf, 9 vl, 10 vu, 19 wz
-  motion.velocity = Eigen::Vector3f(static_cast<float>(v[8]), static_cast<float>(v[9]), static_cast<float>(v[10]));
+  // Columns from oxts/dataformat.txt: 8 vf, 9 vl, 19 wz. Not 10, the speed upwards. A car goes where its nose points, so in
+  // its own frame it doesn't rise. The unit measures that speed from the earth, and in narrow streets it can be 7 m/s wrong:
+  // on 2011_09_26_drive_0093 the car would have fallen by 150 m. The points then look tilted. See knock/falling_car.md.
+  SweepMotion motion;
+  motion.velocity = Eigen::Vector3f(static_cast<float>(v[8]), static_cast<float>(v[9]), 0.f);
   motion.yaw_rate = static_cast<float>(v[19]);
   return motion;
 }

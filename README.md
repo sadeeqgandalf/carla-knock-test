@@ -28,6 +28,8 @@ I ran four versions on 19 recorded drives from [KITTI](https://www.cvlibs.net/da
 **Is the network better than the repaired rules?** No. Both raised 2 false alarms in 47 minutes on watch, on different roads. It notices fewer turns of half a degree: 8 fewer of 100 (4 to 12).
 
 The network's file in this repository is newer than the one in the test, because the tested one gives other answers on older processors. On the same 19 roads the newer one raises 3 false alarms instead of 2, and notices 87% of the half-degree turns that matter. [Why it changed](net/README.md#the-same-file-another-answer)
+
+The program is newer too. It no longer believes the GPS unit when it says that the car climbs or falls. On these roads that takes one false alarm away from the version with six fixes, and the others stay as they are. [The car that fell](knock/falling_car.md)
 <!-- end last -->
 
 <!-- begin lasttable -->
@@ -62,8 +64,9 @@ The network's file in this repository is newer than the one in the test, because
 2. **A simulator showed why.** On a real road nobody knows exactly how the sensors were mounted. In CARLA I do. It exposed four things that fool the rules, and real roads then showed two more: [what was fooling it](#what-was-fooling-the-rules).
 3. **Blind tests kept me honest.** <!-- begin short -->Each version was frozen before it saw the roads it was tested on. In the first test, after four fixes, false alarms fell from 7 to 4 of 15 roads. In the second, after all six, from 4 to 2 of 10. Too few roads to be sure, hence the third test above, with four times as much driving.<!-- end short -->
 4. **A network learned the same job**, from photos that nobody labelled. Then I had to stop it from cheating, and from being too sure of itself: [how it learned](net/README.md).
-5. **Then I asked it why.** Seven questions, and the cheapest runs that could say no. For five of them I had committed what I expected before the results, and twice I was wrong: [what came out](net/README.md#what-i-asked-afterwards).
-6. **It runs in the car's program**, not in a notebook. ONNX, 8 bits, C++, and a test that the answers are still the same: [into the car](net/README.md#into-the-car).
+5. **Then I asked it why.** Eight questions, and the cheapest runs that could say no. For six of them I had committed what I expected before the results, and twice I was wrong: [what came out](net/README.md#what-i-asked-afterwards).
+6. **One answer was in the data, not in the network.** On one road every network saw a tilt that wasn't there. So did the rules, and they have never learned anything. KITTI's GPS unit claimed that the car was falling at 6 metres per second, and my program believed it: [the car that fell](knock/falling_car.md).
+7. **It runs in the car's program**, not in a notebook. ONNX, 8 bits, C++, and a test that the answers are still the same: [into the car](net/README.md#into-the-car).
 
 ## What was fooling the rules
 
@@ -80,10 +83,12 @@ The network's file in this repository is newer than the one in the test, because
 The 1% at the end is from the 27 drives on which the settings were chosen, so it flatters them. On the ten new drives of the second blind test, 10% of checks read that much with all six fixes, every one of them on two of the ten. After the vote it was 4%.
 <!-- end causes -->
 
+**A seventh turned up after the three tests: the GPS unit.** The first fix moves every point by the car's speed, and on one road the unit has the car falling. Rules and network both read that as a tilt. A car goes where its nose points, so the program no longer listens to that number: [the car that fell](knock/falling_car.md).
+
 <details>
 <summary>How each fix works, precisely</summary>
 
-- **Sweep.** The lidar turns clockwise once every 0.1 s and faces straight ahead when the camera fires, so a point at azimuth *a* was measured at *t* = −*a* / 2π × 0.1 s. It is turned by the yaw rate × *t* and moved by the velocity × *t*, both from the car's motion sensors. This runs on the outline points after they are found, because neighbours along a ring are only neighbours in the order the sensor measured them.
+- **Sweep.** The lidar turns clockwise once every 0.1 s and faces straight ahead when the camera fires, so a point at azimuth *a* was measured at *t* = −*a* / 2π × 0.1 s. It is turned by the yaw rate × *t* and moved by the velocity × *t*, both from the car's motion sensors. Only the velocity ahead and to the side counts, because a car doesn't leave the road. This runs on the outline points after they are found, because neighbours along a ring are only neighbours in the order the sensor measured them.
 - **Edge.** An outline point is the nearer end of a jump in distance between two neighbouring beams. It is moved half-way to where the other beam passed at that same distance.
 - **Laser.** To know where the other beam passed, one has to know where it started. While the lidar turns, a laser's beam sweeps out a cone, so all its points satisfy height = *h* + *s* × distance. A straight-line fit gives *h*, how high the laser sits, and *s*, how steeply it points. <!-- begin cone -->In one scan from each of the 27 real drives seen by then, all 1,728 lasers fit such a line to within 3 mm.<!-- end cone --> In CARLA *h* is zero, and this changes nothing.
 - **Movement.** A frame enters the 25-frame window only if the car has travelled at least a metre since the last one that did.
@@ -122,7 +127,7 @@ The 1% at the end is from the 27 drives on which the settings were chosen, so it
 - **It still cries wolf too often.** Two false alarms in 47 minutes are two or three in an hour, and nobody trusts such a light for long. To show that it does better than one an hour takes about four hours without a false alarm.
 - **It has never felt a real knock.** The drives are real, but I turn the camera in software, by an angle I know. A real knock can also bend, shift or blur the camera.
 - **It waits for the car to move.** A knock on a parked car is only noticed once the car has driven some 20 metres.
-- **It needs the car's speed**, to take the car's own motion out of the lidar's scan. KITTI has a precise GPS unit for that. Wheel speeds would do, but I have not tried them.
+- **It needs the car's speed**, to take the car's own motion out of the lidar's scan. Here that comes from KITTI's GPS unit, and between tall houses it can be [badly wrong](knock/falling_car.md). Wheel speeds would be better, or the laser itself, but I haven't built either in.
 - **It only looks for turning.** A camera that slides instead either passes for a turned one or goes unnoticed. In a quick try with the rules on three drives, 10 cm to the side read as 0.25° to 0.3°, below the alarm limit of 0.4°, and 20 cm as 0.6°.
 - **All real roads here are KITTI's**: one car, around Karlsruhe, dry and by day. Another car, night and rain are the next test, not a footnote.
 - **CARLA is cleaner than the world.** No traffic, no vibration, and leaves that do not move. The simulator was good for finding causes. The real drives are the evidence.
@@ -166,6 +171,7 @@ tools/server.sh stop
 | [knock/record.py](knock/record.py) | drives a street in CARLA and saves it in KITTI's layout |
 | [knock/geometry.py](knock/geometry.py) | the frames, poses and routes behind it, tested without CARLA |
 | [knock/measure.py](knock/measure.py) | runs every experiment |
+| [knock/gps.py](knock/gps.py) | checks the car's speed against its own nose, and against the laser |
 | [results/](results/) | the CSV file behind every number |
 | [docs/](docs/) | the interactive page |
 

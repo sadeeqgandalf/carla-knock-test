@@ -57,6 +57,21 @@ if (results.knocks.length) {
   }
 }
 
+// ---- the car that fell
+if (results.falling) {
+  const { along } = results.falling, SECOND = 0.1036, DOM = 157, low = along.reduce((a, b) => (b.height_m < a.height_m ? b : a)), deep = Math.round(-low.height_m), took = Math.round(low.photo * SECOND);
+  chart($("fall"), 400, (W, H, narrow) => {
+    const L = narrow ? 68 : 74, R = narrow ? 74 : 210, X = (photo) => L + ((photo * SECOND) / 45) * (W - L - R), Y = (m) => 20 + ((16 - m) / 206) * (H - 56);
+    const path = (k) => along.map((r, i) => `${i ? "L" : "M"}${X(r.photo).toFixed(1)} ${Y(r[k]).toFixed(1)}`).join("");
+    const mid = W - (narrow ? 30 : 96), one = (Y(-DOM) - Y(0)) / DOM, shape = (list) => `<polygon points="${list.map(([a, b]) => `${(mid + a * one).toFixed(1)},${(Y(-DOM) - b * one).toFixed(1)}`).join(" ")}"/>`;
+    const spire = (s) => shape([[s * 4, 0], [s * 4, 98], [s * 13, DOM], [s * 22, 98], [s * 22, 0]]);      // Cologne Cathedral, 157 m high, standing in the hole
+    $("fall").innerHTML = [0, -50, -100, -150].map((m) => `<line class="axis" x1="${L}" x2="${W}" y1="${Y(m)}" y2="${Y(m)}"/><text x="${L - 12}" y="${Y(m) + 5}" text-anchor="end">${minus(m)} m</text>`).join("") + [0, 15, 30, 45].map((s) => `<text x="${X(s / SECOND)}" y="${H - 8}" text-anchor="middle">${s} s</text>`).join("") +
+      `<g class="dom">${spire(-1)}${spire(1)}${shape([[-24, 0], [-24, 44], [24, 44], [24, 0]])}</g><path class="gps" d="${path("height_m")}"/><path class="nose" d="${path("height_by_nose_m")}"/>` +
+      `<text class="gps word" x="${X(150)}" y="${Y(-62)}">${narrow ? "by GPS" : "what the GPS unit says"}</text><text class="nose word" x="${X(150)}" y="${Y(3) + 28}">${narrow ? "by its nose" : "where its nose points"}</text>`;
+  });
+  $("fall-note").innerHTML = `${deep} metres down in ${took} seconds. Cologne Cathedral, the grey shape, would fit into that hole. The car's gyros feel which way its nose points, and by them the street is almost level. Between the houses the unit had lost most of its satellites, and in a column that I had never read it called its own position good to ${Math.round(Math.min(...along.map((r) => r.says_m)))} to ${Math.round(Math.max(...along.map((r) => r.says_m)))} metres.<br><br>A false speed downwards moves the dots up on the left and down on the right, and that looks just like a tilt. My first version was quiet here because it didn't take out the car's motion at all. Now the program goes by the nose, and this false alarm is gone. So is one of the two that the same version raised in the last test. I found this after all three tests, so their numbers stay as they are.`;
+}
+
 // ---- the two blind tests, drive by drive
 const HEAD = { old: "Before", new: "Four fixes", final: "All six fixes" };
 function strips(box, { drives, alarms, versions }) {
