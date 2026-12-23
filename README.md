@@ -62,7 +62,7 @@ The network's file in this repository is newer than the one in the test, because
 2. **A simulator showed why.** On a real road nobody knows exactly how the sensors were mounted. In CARLA I do. It exposed four things that fool the rules, and real roads then showed two more: [what was fooling it](#what-was-fooling-the-rules).
 3. **Blind tests kept me honest.** <!-- begin short -->Each version was frozen before it saw the roads it was tested on. In the first test, after four fixes, false alarms fell from 7 to 4 of 15 roads. In the second, after all six, from 4 to 2 of 10. Too few roads to be sure, hence the third test above, with four times as much driving.<!-- end short -->
 4. **A network learned the same job**, from photos that nobody labelled. Then I had to stop it from cheating, and from being too sure of itself: [how it learned](net/README.md).
-5. **Then I asked it why.** Seven questions, each with the cheapest run that could say no. What I expected was committed before the training, and twice I was wrong: [what came out](net/README.md#what-i-asked-afterwards).
+5. **Then I asked it why.** Seven questions, and the cheapest runs that could say no. For five of them I had committed what I expected before the results, and twice I was wrong: [what came out](net/README.md#what-i-asked-afterwards).
 6. **It runs in the car's program**, not in a notebook. ONNX, 8 bits, C++, and a test that the answers are still the same: [into the car](net/README.md#into-the-car).
 
 ## What was fooling the rules

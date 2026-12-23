@@ -123,7 +123,7 @@ On the motorway everything runs along the road, so nothing tells the rules that 
 
 ## What I asked afterwards
 
-One question at a time, and always the cheapest run that could say no. What I expected I wrote down and committed before the training, and it stays, even where I was wrong. [The whole story of each](questions.md)
+One question at a time, and always the cheapest run that could say no. Where I could, I wrote down what I expected and committed it before the results. It stays, even where I was wrong. [The whole story of each](questions.md)
 
 <!-- begin asked -->
 | I asked | Written down before the runs | What came out |
