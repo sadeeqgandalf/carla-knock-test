@@ -180,6 +180,16 @@ That round also did more for the light than anything else I tried with the netwo
 The book has a reason to blame the examples. Noise in the input flattens what a network learns (UDL 9.3.4, page 149, and on paper in problem 9.3, page 160). For a straight line it's the same as weight decay (D2L 5.6, page 195). Flattened means that the answer moves less than the turn did, and that's just what timid is.
 
 **The test:** two networks get a second round twice, from the same weights and with as many steps. Once with examples like the job, once with hard ones as in the first round. **The rule, written down before the training:** the gain is how much closer a network gets to the book's line. If the hard examples bring at most 30% of it, it's the examples that count. If they bring at least 70%, it's simply more practice. In between it's both.
+
+|  | below the book's line | room for the bar | one photo is off by |
+|---|---|---|---|
+| before the second round | 7.9 and 6.5 points | 1.35 and 1.43 | 0.30° and 0.33° |
+| second round, hard examples | 6.5 and 5.9 points | 1.34 and 1.37 | 0.27° and 0.30° |
+| second round, examples like the job | 4.7 and 4.4 points | 1.40 and 1.39 | 0.26° and 0.27° |
+
+Two numbers each, for the two networks.
+
+**It's both.** The hard examples brought 37% of the gain, so some of it was simply more practice, and some of it easier examples. For the light, the small turns that matter now read 1.40 and 1.39 times as much as the healthy checks after a round like the job, and 1.34 and 1.37 times after a hard one. So the next network gets its second round with examples like the job.
 <!-- end rounds -->
 
 ## Would more roads help?
