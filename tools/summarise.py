@@ -4,7 +4,7 @@
     tools/summarise.py
 
 Reads the CSV files in results/. Writes docs/data/results.json (the page), results/README.md (every table), and
-the parts of README.md and docs/index.html between their <!-- begin X --> and <!-- end X --> marks.
+the marked sections of the README, engineering notes, experiment reports and demo page.
 """
 import csv
 import json
@@ -1481,6 +1481,32 @@ def seen_before(away):
             f"every one of them on {words.get(new['on'], new['on'])} of the ten. After the vote it was {percent(new['voted'], new['windows'])}.\n")
 
 
+def readme_results(last):
+    """Compare the frozen detectors on both the full test and the visible-shift subset."""
+    rules, net = last["repaired"], last["network"]
+    alarms = [method["alarms"][2] for method in (rules, net)]
+    if alarms[0]["minutes"] != alarms[1]["minutes"]:
+        raise ValueError("README comparison requires equal monitoring time")
+
+    def score(result):
+        found, total = result["part"], result["whole"]
+        return f"{found}/{total} ({percent(found, total)})"
+
+    text = (f"I simulated 0.5° rotations on **{len(last['drives'])} held-out KITTI drives** from one car. "
+            "The baseline matches image edges to jumps in LiDAR depth.")
+    if rules["errors"][0.5]["part"] > net["errors"][0.5]["part"]:
+        text += " It caught more turns than the network."
+    text += "\n\n" + table(["Blind test", "Edge matching", "Neural net"], [
+        ["0.5° turns detected", score(rules["errors"][0.5]), score(net["errors"][0.5])],
+        ["Subset with ≥5 px shift", score(rules["half_that_matters"]), score(net["half_that_matters"])],
+        [f"False alarms in {alarms[0]['minutes']:.0f} min", alarms[0]["events"], alarms[1]["events"]],
+    ])
+    if replay := last.get("again"):
+        text += ("\nAfter a [fix for older CPUs](net/README.md#the-same-file-another-answer), the bundled model detected "
+                 f"**{replay['half'][1]:.0f}%** of the ≥5 px subset and raised **{replay['alarms'][1]} false alarms** on the same drives.\n")
+    return text
+
+
 def fill(path, parts):
     text = path.read_text()
     for name, body in parts.items():
@@ -1525,7 +1551,12 @@ def main():
         facts = f"{log[-1]['weights'] / 1e6:.1f} million weights, {sum(o['minutes'] for o in log[1:]):.0f} minutes of practice on a laptop's graphics chip, {log[-1]['photos']:,} photos, and nobody labelled one of them."
         if "time" in net:
             spent = net["time"]["int8"]
-            facts += f" In the car it is a file of {(ROOT / 'net/knock.int8.onnx').stat().st_size / 1e6:.1f} MB. On two threads of the laptop's processor one photo takes {spent['read and draw'][0] + spent['network'][0]:.0f} ms, and the next one comes after 100."
+            mb = (ROOT / "net/knock.int8.onnx").stat().st_size / 1e6
+            ms = spent["read and draw"][0] + spent["network"][0]
+            facts += f" In the car it is a file of {mb:.1f} MB. On two threads of the laptop's processor one photo takes {ms:.0f} ms, and the next one comes after 100."
+            deployment = (f"I trained a **PyTorch** network by rotating **{log[-1]['photos']:,} photos** and using each angle as the label. "
+                          f"With **ONNX Runtime**, the {mb:.1f} MB model took about **{ms:.0f} ms per frame** on two laptop CPU threads, including preprocessing.\n")
+            fill(ROOT / "README.md", {"deployment": deployment})
         fill(ROOT / "net/README.md", {"facts": facts + "\n", "cheat": net_tables["cheat"], "exam": net_tables["exam"], "car": net_tables.get("car", ""), "widths": net_tables.get("widths", ""), "processors": net_tables.get("processors", ""), "checks": f"{net['checks']['all']} checks in each row are worth {net['checks']['separate']} separate ones",
                                          "steps": " and ".join(f"{o['steps'][-1]['step']:,}" for o in log[1:]), "together": f"On the ten new roads, 25 photos were worth as much as {rehearsed['together']['worth']:.1f} that make their own mistakes.\n\n{rehearsed_tables['together']}", "clear": cautious(THIRD, last) if last else f"With a clean lens it would change no check: even {rehearsed['together']['stretch']} times as wide, the margin was {rehearsed['together']['largest_px']} pixels at most on these ten roads, and \"I can't tell\" starts at 5.", "tilt": f"{net['cheat'][best]['everything, photo turned']['reads']['tilt']:.0f}% of it"})
         fill(ROOT / "net/questions.md", {"ablation": ablation()[1], "timid": timid()[1], "listening": listening()[1], "rounds": rounds()[1], "one_road": one_road()[1], "falling": falling()[2], "worth": worth_table, "detail": detail_said, "lean": leaning(rehearsed, last)})
@@ -1578,10 +1609,10 @@ def main():
             fill(ROOT / "net/README.md", {"blind": f"There it raised {net_false['events'] or 'no'} false alarm{'' if net_false['events'] == 1 else 's'} in {net_false['minutes']:.0f} minutes on watch. It noticed {net_half['part']} of {net_half['whole']} turns of half a degree that move the average dot by 5 pixels or more. How that compares with the rules: [front page](../README.md#does-it-work-on-real-roads).\n", "promise": promise(last), "moved": moved_said, "asked": asked(net, last), "wait": waiting(last["moved"]["wait"]), "again": again_said})
             fill(ROOT / "knock/third_test.md", {"kept": kept(last)})
             fill(ROOT / "knock/falling_car.md", {"fell": falling()[1]})
-            fill(ROOT / "README.md", {"outcome": f"each raised {net_false['events']} false alarms in {net_false['minutes']:.0f} minutes, where my first version raised {last['old']['alarms'][2]['events']}. The rules notice small knocks a little better: {100 * rules_half['part'] / rules_half['whole']:.0f}% of the half-degree turns that matter, against {100 * net_half['part'] / net_half['whole']:.0f}%."})
+            fill(ROOT / "README.md", {"outcome": readme_results(last)})
         else:
             news = "The third blind test has been planned, and is not finished. Until then: [the first two](results/README.md).\n"
-        fill(ROOT / "README.md", {"last": news, "lasttable": f"<details>\n<summary>Every number, with its range</summary>\n\n{last_tables['main']}\n{notes(last)}\n</details>\n" if last else "", "short": short, "new": overlap(), "big": price, "cone": cone, "causes": causes(speed, wall, place_count, vote, away)})
+        fill(ROOT / "ENGINEERING.md", {"last": news, "lasttable": f"<details>\n<summary>Every number, with its range</summary>\n\n{last_tables['main']}\n{notes(last)}\n</details>\n" if last else "", "short": short, "new": overlap(), "big": price, "cone": cone, "causes": causes(speed, wall, place_count, vote, away)})
         headline, story = "", "It cried wolf, and a simulator showed me why."
         if last:
             story += f" On {len(last['drives'])} recorded drives that nobody had looked at, my first version raised <b>{rates['old']}</b> false alarms in ten minutes, the repaired one <b>{rates['repaired']}</b>."

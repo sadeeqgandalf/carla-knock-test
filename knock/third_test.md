@@ -59,7 +59,7 @@ Nobody had opened a result by then. Nothing here changes a version or a run, onl
 
 ## How it came out
 
-All 656 runs were done on 22 December at 15:27. The raw results were committed at once, and read after that. Every number is on the [front page](../README.md#does-it-work-on-real-roads) and in [results/README.md](../results/README.md), and this is what the plan had asked:
+All 656 runs were done on 22 December at 15:27. The raw results were committed at once, and read after that. The [engineering notes](../ENGINEERING.md#does-it-work-on-real-roads) explain the results, and [results/README.md](../results/README.md) lists every number. Here is what the plan asked:
 
 <!-- begin kept -->
 | Written down before | What came out |

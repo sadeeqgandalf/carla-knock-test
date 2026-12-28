@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = [ROOT / "README.md", *sorted(p for folder in ("knock", "monitor", "net", "results", "tools") for p in (ROOT / folder).glob("*.md"))]
+PAGES = [*sorted(ROOT.glob("*.md")), *sorted(p for folder in ("knock", "monitor", "net", "results", "tools") for p in (ROOT / folder).glob("*.md"))]
 
 
 def headings(page):
